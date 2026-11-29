@@ -80,12 +80,16 @@ def _pcs_bagus(bulan, op100=True):
     h["_p"] = sum(_angka(h[c]) for c in kp) if kp else 0
     h["_w"] = h["SAP | Warna"] if "SAP | Warna" in h.columns else ""
     h["_b"] = _angka(h["SAP | Total"]) if "SAP | Total" in h.columns else 0
+    sore = (h["SAP | Shift"].astype(str).str.strip().str.upper() == "C") if "SAP | Shift" in h.columns else pd.Series(False, index=h.index)
+    h["_bc"] = h["_b"].where(sore, 0)  # shift C (sore): dipakai untuk memisahkan pemakaian label sebelum / sesudah hasil hitung aktual (stok akhir shift B)
+    h["_pc"] = h["_p"].where(sore, 0)
     tabel = label.jenis_tabel()
     peta = {(t, w): label.label_untuk_sap(t, w, tabel)[0] for t, w in h[["type", "_w"]].drop_duplicates().itertuples(index=False)}
     h["label"] = [peta[(t, w)] for t, w in zip(h["type"], h["_w"])]
     h = h[(h["label"] != "") & h["prn"].notna()]
-    g = h.groupby(["prn", "tgl", "label"], as_index=False)[["_b", "_p"]].sum().rename(columns={"_b": "bagus", "_p": "proses"})
+    g = h.groupby(["prn", "tgl", "label"], as_index=False)[["_b", "_p", "_bc", "_pc"]].sum().rename(columns={"_b": "bagus", "_p": "proses", "_bc": "bagus_c", "_pc": "proses_c"})
     g["proses"] = [int(p) if proses_berlaku(lb) else 0 for p, lb in zip(g["proses"], g["label"])]
+    g["proses_c"] = [int(p) if proses_berlaku(lb) else 0 for p, lb in zip(g["proses_c"], g["label"])]
     info = h.groupby("prn").agg(nama=("nama_sap", "first"), bagian=("grup", lambda x: "QC SK" if (x == "SK").any() else "QC"))
     g["nama"] = g["prn"].map(info["nama"])
     g["bagian"] = g["prn"].map(info["bagian"])
@@ -161,6 +165,19 @@ def tabel(bulan, op100=True):
     a["bagus"] = [peta.get((p, t, (ind or lb)), 0) for p, t, lb, ind in zip(a["prn"], a["tgl"], a["label"], a["induk"])]
     a["bagus"] = a["bagus"].astype(int)
     return a.sort_values(["bagian", "nama", "tgl", "label"])[KOLOM].reset_index(drop=True)
+
+
+def sore_peta(bulan):
+    """{(prn, tgl, label): (bagus shift C, proses shift C)} dari SAP (kolom Shift = C = sore); pasangan label (SNI, CE7) ikut seperti di tabel()."""
+    b = pcs_bagus(bulan, True)
+    out = {}
+    if b.empty or "bagus_c" not in b.columns:
+        return out
+    for p, t, lb, v, pr in zip(b["prn"], b["tgl"], b["label"], b["bagus_c"], b["proses_c"]):
+        for k_ in pasangan(lb):
+            a_, b_ = out.get((p, t, k_), (0, 0))
+            out[(p, t, k_)] = (a_ + int(v), b_ + int(pr))
+    return out
 
 
 def ringkas_harian(df):
