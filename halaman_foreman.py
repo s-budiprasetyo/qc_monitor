@@ -1308,24 +1308,26 @@ def _tab_pindah_stok(oleh):
 
 
 def _daftar_pindah(oleh):
-    """Semua pemindahan stok pada tanggal yang dipilih (dibuat foreman maupun operator); yang salah bisa dihapus (tercatat di riwayat)."""
-    tg = st.session_state.get("pf_tgl") or label.hari_ini()
-    tgl = _tgl_iso(tg) if hasattr(tg, "strftime") else str(tg)
-    d = stok.pindah_daftar(None, tgl)
+    """Pemindahan stok 30 hari terakhir (semua tanggal, dibuat foreman maupun operator), terbaru di atas; yang salah bisa dihapus (tercatat di riwayat)."""
+    d = stok.pindah_daftar(None, None)
     st.markdown("---")
-    st.markdown(f"**PEMINDAHAN STOK TANGGAL {label_ui.tgl_id(tgl).upper()}**")
+    st.markdown("**RIWAYAT PEMINDAHAN — HAPUS YANG SALAH**")
+    if not d.empty:
+        batas = (label.hari_ini() - timedelta(days=30)).isoformat()
+        d = d[d["tgl"] >= batas]
     if d.empty:
-        st.caption("Belum ada pemindahan pada tanggal ini.")
+        st.caption("Belum ada pemindahan dalam 30 hari terakhir.")
         return
-    st.caption("Salah memindahkan? Hapus pemindahannya di sini; stok kedua meja kembali seperti sebelum dipindah. Penghapusan tercatat di riwayat atas nama Anda.")
-    for r in d.itertuples():
+    st.caption("Semua tanggal tampil di sini (30 hari terakhir, maksimal 40 terbaru). Salah memindahkan? Hapus pemindahannya; "
+               "stok kedua meja kembali seperti sebelum dipindah. Penghapusan tercatat di riwayat atas nama Anda.")
+    for r in d.head(40).itertuples():
         asal = label.nama_meja(r.dari_pabrik, r.dari_meja)
         tuju = "Foreman" if not r.ke_pabrik else label.nama_meja(r.ke_pabrik, r.ke_meja)
         with st.container(border=True, key=f"pdh_{r.id}"):
             st.markdown(f"**{r.label}** · {_ang(r.jumlah)} pcs  \n{asal} → {tuju}")
-            st.caption(f"{str(r.waktu)[:5]} · oleh {r.oleh}")
+            st.caption(f"Tanggal {label_ui.tgl_id(r.tgl)} · {str(r.waktu)[:5]} · oleh {r.oleh}")
             with st.popover("🗑 Hapus pemindahan", width="stretch"):
-                st.warning(f"Hapus pemindahan {r.label} {_ang(r.jumlah)} pcs dari {asal} ke {tuju}?")
+                st.warning(f"Hapus pemindahan {r.label} {_ang(r.jumlah)} pcs dari {asal} ke {tuju} (tanggal {label_ui.tgl_id(r.tgl)})?")
                 if st.button("YA, HAPUS", type="primary", key=f"pdh_ya_{r.id}", width="stretch"):
                     stok.pindah_hapus(r.id, oleh)
                     st.session_state["pf_toast"] = "Pemindahan dihapus."
@@ -1460,25 +1462,36 @@ def _tab_koreksi_opname(oleh):
             st.rerun(scope="fragment")
 
 
-def _notif_hitung():
+_HC = {}
+
+
+def _hitung_cache(nama, fn):
+    """Hasil hitung notifikasi disimpan 20 detik (dan dibuang saat ada penyimpanan stok), supaya tiap klik tidak menghitung ulang buku stok."""
+    import time as _t
+    k = (nama, stok._versi[0])
+    h = _HC.get(k)
+    if h and _t.time() - h[0] < 20:
+        return h[1]
     try:
-        return stok.notif_stok()
+        v = fn()
     except Exception:
-        return []
+        v = []
+    for o in [o for o in _HC if o[0] == nama]:
+        _HC.pop(o, None)
+    _HC[k] = (_t.time(), v)
+    return v
+
+
+def _notif_hitung():
+    return _hitung_cache("notif", stok.notif_stok)
 
 
 def _lapor_hitung():
-    try:
-        return stok.lapor_buka()
-    except Exception:
-        return []
+    return _hitung_cache("lapor", stok.lapor_buka)
 
 
 def _pakai_hitung():
-    try:
-        return stok.pakai_buka()
-    except Exception:
-        return []
+    return _hitung_cache("pakai", stok.pakai_buka)
 
 
 def _kartu_pakai(a, oleh, semua, lengkap=False):
@@ -1696,21 +1709,6 @@ def tampil(halaman_admin=None):
         st.toast(st.session_state.pop("pg_toast"), icon="✅")
 
     _hub()
-    nt = _notif_hitung()
-    lp = _lapor_hitung()
-    pk_ = _pakai_hitung()
-    if nt or lp or pk_:
-        with st.container(border=True):
-            c = st.columns([4, 1.4], vertical_alignment="center")
-            ket_ = []
-            if nt:
-                ket_.append(f"**{len(nt)} stok label minus** (pemakaian melebihi stok meja)")
-            if lp:
-                ket_.append(f"**{len(lp)} laporan karyawan** (stok meja tidak sesuai)")
-            if pk_:
-                ket_.append(f"**{len(pk_)} pemakaian SAP** yang mejanya perlu ditentukan")
-            c[0].markdown("⚠️ " + " dan ".join(ket_) + " — perlu ditinjau Foreman.")
-            c[1].button("Tinjau", key="nt_buka", type="primary", width="stretch", on_click=dlg_notif_stok)
     st.write("")
     a, b, c = st.columns([2, 2, 1], vertical_alignment="center")
     tgl = a.date_input("Tanggal", key="pg_tgl", format="DD/MM/YYYY")

@@ -105,10 +105,21 @@ def type_per_kategori():
     return hasil
 
 
+_KET = {"t": None, "d": {}}
+
+
 def ket_label(lb):
-    t = jenis_tabel()
-    c = t[(t["label"] == lb) & (t["ket"] != "")]
-    return str(c.iloc[0]["ket"]) if len(c) else ""
+    """Keterangan (warna) label; kamus disusun sekali per penyegaran tabel jenis (bukan filter pandas tiap panggilan)."""
+    import time as _t
+    if _JT["df"] is None or _t.time() - _JT["t"] >= 10:
+        jenis_tabel()
+    if _KET["t"] != _JT["t"]:
+        d = {}
+        for l_, k_ in zip(_JT["df"]["label"], _JT["df"]["ket"]):
+            if k_ != "" and l_ not in d:
+                d[l_] = str(k_)
+        _KET.update(t=_JT["t"], d=d)
+    return _KET["d"].get(lb, "")
 
 
 def punya_sni(lb):

@@ -291,3 +291,8 @@ Jadwal Kerja (upload QC/SK + Setting Manual), Absensi, Lembur, tampilan admin ba
 ## Tahap 11l
 - Stok Label › Per Meja dipisah per shift: SHIFT B (PAGI) = stok awal (sisa kemarin), dari Foreman, dari meja lain, diambil, pakai SAP, afkir, STOK AKHIR (sistem), HITUNG AKTUAL + SELISIH (kolom ini hanya muncul bila meja itu di-opname hari itu), lalu SHIFT C (SORE) = stok awal sore (= hasil hitung aktual / stok akhir pagi), diterima, diambil, pakai, afkir, SISA AKHIR HARI. Tabel sore hanya tampil bila ada pergerakan sore. Hari pertama lembar stok (20 Nov): stok awal dihitung mundur dari hasil hitung.
 - `stok.meja_ringkas` kini juga mengembalikan p (blok pagi), s (blok sore), akhir_pagi, aktual, sistem_pagi.
+
+## Tahap 11m
+- Kecepatan: `label.ket_label` memakai kamus (bukan filter pandas tiap panggilan) -> hitung buku stok ±5x lebih cepat; jumlah notifikasi (stok minus / laporan / pemakaian SAP) disimpan 20 detik dan dibuang saat ada simpan stok.
+- Perbaikan Data > Pindah: daftar "Riwayat pemindahan" kini menampilkan 30 hari terakhir (semua tanggal, tampil tanggalnya), bukan hanya tanggal form.
+- Banner "Tinjau" di bawah carousel dihapus (dobel dengan kartu NOTIFIKASI STOK).
