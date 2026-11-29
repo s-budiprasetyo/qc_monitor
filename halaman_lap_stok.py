@@ -88,7 +88,7 @@ if total.empty:
     st.info(f"Belum ada stok label {dept_pil}. Foreman: Input Label Bagus / Stok Opname, lalu operator/admin mencatat label diterima di halaman utama.")
     st.stop()
 st.markdown("<div class='peringatan'>Stok dihitung mulai "
-            f"{stok.MULAI[8:]}-{stok.MULAI[5:7]}-{stok.MULAI[:4]} dari 0. Stok bisa minus sampai Label Bagus dan hitungan per meja diinput "
+            f"{stok.MULAI[8:]}-{stok.MULAI[5:7]}-{stok.MULAI[:4]} (lembar baru; stok awal = hasil opname / ADJUST akhir shift B). Stok bisa minus sampai hitungan opname diinput "
             "(Foreman: Stok Opname Label → Selisih Stok Opname → ADJUST).</div>", unsafe_allow_html=True)
 minus = int((total["total"] < 0).sum())
 nmeja = permeja[["pabrik", "meja"]].drop_duplicates().shape[0] if len(permeja) else 0
@@ -332,11 +332,11 @@ def _dlg_meja(lk, tg0):
                       "DARI MEJA LAIN": _asal(v).replace("\n", " · ") if v["meja_lain"] else "–",
                       "PIC MENERIMA": ", ".join(v["pic_pindah"]) if v["pic_pindah"] else "–",
                       "DIAMBIL": sv(v["keluar"]), "PAKAI SAP": sv(v["sap"]),
-                      "AFKIR": sv(v["afkir"]), "SISA": _f(v["sisa"]), "PIC": ", ".join(orang) if orang else "–"})
+                      "AFKIR": sv(v["afkir"]), "KOREKSI": sv(v["kor"]), "SISA": _f(v["sisa"]), "PIC": ", ".join(orang) if orang else "–"})
     tot = {"TYPE": "TOTAL", "STOK AWAL": _f(sum(v["awal"] for v in r.values())), "DARI FOREMAN": sv(sum(v["foreman"] for v in r.values())),
            "DARI MEJA LAIN": sv(sum(v["meja_lain"] for v in r.values())), "PIC MENERIMA": ", ".join(sorted({n_ for v in r.values() for n_ in v["pic_pindah"]})) or "–",
            "DIAMBIL": sv(sum(v["keluar"] for v in r.values())),
-           "PAKAI SAP": sv(sum(v["sap"] for v in r.values())), "AFKIR": sv(sum(v["afkir"] for v in r.values())),
+           "PAKAI SAP": sv(sum(v["sap"] for v in r.values())), "AFKIR": sv(sum(v["afkir"] for v in r.values())), "KOREKSI": sv(sum(v["kor"] for v in r.values())),
            "SISA": _f(sum(v["sisa"] for v in r.values())), "PIC": ", ".join(sorted({n_ for v in r.values() for n_ in v["orang"]})) or "–"}
     y = pd.DataFrame(baris + [tot])
     minus = {i for i, b_ in enumerate(baris) if r[b_["TYPE"]]["sisa"] < 0}
@@ -348,7 +348,7 @@ def _dlg_meja(lk, tg0):
         g.loc[len(df) - 1, :] = "font-weight:800;background-color:#eef4ff"
         return g
     st.dataframe(y.style.apply(_g, axis=None), hide_index=True, width="stretch", height=min(62 + 36 * len(y), 560),
-                 column_config={**{c: st.column_config.TextColumn(c, alignment="right", width="small") for c in ("STOK AWAL", "DIAMBIL", "PAKAI SAP", "AFKIR", "SISA")},
+                 column_config={**{c: st.column_config.TextColumn(c, alignment="right", width="small") for c in ("STOK AWAL", "DIAMBIL", "PAKAI SAP", "AFKIR", "KOREKSI", "SISA")},
                                 "TYPE": st.column_config.TextColumn("TYPE", width="small"),
                                 "DARI FOREMAN": st.column_config.TextColumn("DARI FOREMAN", alignment="right", width="medium"),
                                 "DARI MEJA LAIN": st.column_config.TextColumn("DARI MEJA LAIN (asal meja)", width="medium"),
@@ -364,7 +364,7 @@ def _dlg_meja(lk, tg0):
                      hide_index=True, width="stretch", height=min(62 + 36 * len(kl), 360),
                      column_config={"DIAMBIL": st.column_config.TextColumn("DIAMBIL", alignment="right", width="small"),
                                     "JAM": st.column_config.TextColumn("JAM", width="small"), "TYPE": st.column_config.TextColumn("TYPE", width="small")})
-    st.caption("DARI FOREMAN = label diterima dari Foreman. DARI MEJA LAIN = label yang dipindah/diambil dari meja lain (asal meja dan jumlahnya). PIC MENERIMA = yang menerima label dari Foreman / meja lain; PIC MEMAKAI = operator yang mengerjakan type itu (hasil kerja SAP). DIAMBIL = label keluar dari meja ini (diambil operator lain, dibawa pindah meja, atau dikembalikan ke Foreman). "
+    st.caption("DARI FOREMAN = label diterima dari Foreman. DARI MEJA LAIN = label yang dipindah/diambil dari meja lain (asal meja dan jumlahnya). PIC MENERIMA = yang menerima label dari Foreman / meja lain; PIC MEMAKAI = operator yang mengerjakan type itu (hasil kerja SAP). KOREKSI = selisih hasil hitung aktual (opname) terhadap stok sistem. DIAMBIL = label keluar dari meja ini (diambil operator lain, dibawa pindah meja, atau dikembalikan ke Foreman). "
                "SISA hari ini = STOK AWAL besok.")
 
 

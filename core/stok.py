@@ -19,7 +19,7 @@ import pandas as pd
 
 from core import data, label, laporan
 
-MULAI = os.environ.get("QC_MULAI_STOK", "2026-11-19")  # semua stok 0 mulai tanggal ini (pemakaian sebelum tanggal ini diabaikan)
+MULAI = os.environ.get("QC_MULAI_STOK", "2026-11-20")  # lembar stok baru: dihitung dari tanggal ini (stok awal = hasil opname/ADJUST akhir shift B); kejadian sebelum tanggal ini diabaikan. Ubah ke 2026-11-01 bila data 1-20 Nov sudah dirapikan.
 FOREMAN = "FOREMAN"        # stok Foreman QC (Pabrik 1 dan Pabrik 2)
 FOREMAN_SK = "FOREMAN SK"  # stok Foreman SK (pabrik QC SK); data lama tanpa keterangan = QC
 DEPT = {"QC": ["Pabrik 1", "Pabrik 2"], "SK": ["QC SK"]}
@@ -544,6 +544,33 @@ def hitung_terakhir(tgl=None, lokasi=FOREMAN):
 KOSONG = "(kosong)"  # penanda "lokasi ini sudah dihitung dan kosong"
 
 
+def saldo_pagi(tgl):
+    """{(lokasi, label): saldo} STOK SISTEM sebelum hasil hitung aktual tanggal tgl: semua kejadian sebelum tgl + kejadian pagi tgl (tanpa ADJUST dan pemakaian sore hari itu)."""
+    ev, _t = _ledger_c(tgl)
+    sal = defaultdict(int)
+    for tg, o, jenis, lk, lb, v, *_k in ev:
+        if tg > tgl or (tg == tgl and o >= 3):
+            continue
+        _terap(sal, jenis, lk, lb, v)
+    return dict(sal)
+
+
+def sistem_pagi(lokasi, tgl):
+    return {lb: n for (lk, lb), n in saldo_pagi(tgl).items() if lk == lokasi and n != 0}
+
+
+def meja_dikenal(dept, tgl):
+    """Meja (bukan Foreman) departemen dept yang pernah punya kejadian stok sampai tgl."""
+    ev, _t = _ledger_c(tgl)
+    return sorted({lk for tg, _o, _j, lk, _lb, _v, *_k in ev if tg <= tgl and lk and not adalah_foreman(lk) and dept_cocok(lk, dept) and "|" in str(lk)})
+
+
+def meja_belum_dihitung(tgl, dept):
+    """Meja dept yang dikenal sistem tetapi tidak ada hitungannya pada opname tanggal tgl (akan dianggap 0 saat ADJUST)."""
+    sdh = opname_status(tgl)
+    return [lk for lk in meja_dikenal(dept, tgl) if lk not in sdh]
+
+
 def opname_status(tgl):
     """{lokasi: True bila hasil hitung terakhir lokasi itu sudah di-ADJUST} untuk semua lokasi yang dihitung pada tanggal itu."""
     d = data.baca("label_hitung")
@@ -589,7 +616,7 @@ def opname_simpan(tgl, lokasi, aktual, oleh):
     """aktual = {label: jumlah}. Label yang punya stok sistem tetapi tidak diisi dianggap 0. Lokasi kosong tetap tercatat sudah dihitung."""
     sudah = opname_status(tgl).get(lokasi)
     lama = opname_baris(tgl, lokasi)
-    sis = stok_lokasi(lokasi, tgl)
+    sis = sistem_pagi(lokasi, tgl)
     baris = {}
     for lb in set(sis) | set(lama) | set(aktual):
         a = _int(aktual.get(lb, 0))
@@ -601,18 +628,33 @@ def opname_simpan(tgl, lokasi, aktual, oleh):
     return hitung_simpan(tgl, rows, oleh, adjust=False, lokasi=lokasi)
 
 
-def opname_adjust(tgl, oleh, lokasi_daftar=None):
+def opname_adjust(tgl, oleh, lokasi_daftar=None, nol=None):
     """Jadikan hasil hitung (aktual) sebagai stok awal: semua lokasi yang dihitung pada tanggal itu (atau lokasi_daftar). Return jumlah lokasi.
     Semua lokasi ditulis SEKALIGUS (satu kali tulis per tabel) supaya cepat walau puluhan meja."""
     status = opname_status(tgl)
     pilih = [lk for lk in (lokasi_daftar or list(status)) if lk in status]
-    if not pilih:
+    nol = [lk for lk in (nol or []) if lk not in status]  # meja yang tidak dihitung: dianggap 0
+    if not pilih and not nol:
         return 0
     d = data.baca("label_hitung").copy()
     if "lokasi" not in d.columns:
         d["lokasi"] = ""
     d["lokasi"] = d["lokasi"].replace("", FOREMAN)
     d = d[(d["tgl"] == tgl) & (d["lokasi"].isin(pilih))].sort_values(["tgl", "waktu"]).drop_duplicates(["lokasi", "label"], keep="last")
+    # type yang punya stok sistem tetapi tidak dihitung -> aktual 0 (supaya muncul di laporan selisih)
+    sp = saldo_pagi(tgl)
+    tambahan = []
+    for lk in pilih + nol:
+        ada_lb = set(d[d["lokasi"] == lk]["label"]) if len(d) else set()
+        for (l2, lb), n in sp.items():
+            if l2 == lk and n != 0 and lb not in ada_lb:
+                tambahan.append({"tgl": tgl, "waktu": "", "label": lb, "aktual": "0", "sistem": str(n), "adjust": "ya", "oleh": oleh, "lokasi": lk})
+                ada_lb.add(lb)
+        if lk in nol and not ada_lb:
+            tambahan.append({"tgl": tgl, "waktu": "", "label": KOSONG, "aktual": "0", "sistem": "0", "adjust": "ya", "oleh": oleh, "lokasi": lk})
+    if tambahan:
+        d = pd.concat([d, pd.DataFrame(tambahan, columns=list(d.columns) if len(d.columns) else None)], ignore_index=True)
+        pilih = pilih + [lk for lk in nol if lk not in pilih]
     if d.empty:
         return 0
     now = datetime.now(data.WIB)
@@ -665,7 +707,7 @@ def opname_koreksi(tgl, lokasi, perubahan, oleh):
             ubah.append(x)
             sebelum.append(f"{lb}={lama}")
         else:
-            sx = stok_lokasi(lokasi, tgl).get(lb, 0)
+            sx = sistem_pagi(lokasi, tgl).get(lb, 0)
             baru.append({"tgl": tgl, "waktu": f"{waktu}-{i:02d}", "label": lb, "aktual": str(a), "sistem": str(sx),
                          "adjust": "ya" if sudah else "", "oleh": oleh, "lokasi": lokasi})
             sebelum.append(f"{lb}=(belum ada)")
@@ -948,6 +990,7 @@ def _ledger(sampai, abaikan=None):
     data.muat(["label_terima", "label_distribusi", "label_meja", "label_pindah", "label_kosong", "label_hitung", "label_afkir", "label_pindahmeja", "label_pakaimeja",
                "karyawan", "alias"] + [f"hasil_{b}" for b in pd.period_range(MULAI[:7], sampai[:7], freq="M")])
     ev = []  # (tgl, urutan, jenis, lokasi, label, nilai)
+    adj_ = {}  # tgl -> {lokasi yang di-ADJUST}: type yang tidak dihitung di lokasi itu otomatis jadi 0
     for r in data.baca("label_terima").itertuples():
         ev.append((r.tgl, 1, "tambah", foreman_dept(getattr(r, "dept", "") or "QC"), r.label, _int(r.jumlah), ("TERIMA", r.oleh, "label diterima dari packing")))
     for r in data.baca("label_distribusi").itertuples():
@@ -971,7 +1014,10 @@ def _ledger(sampai, abaikan=None):
         if "lokasi" not in h.columns:
             h["lokasi"] = ""
         for r in h.sort_values(["tgl", "waktu"]).itertuples():
-            ev.append((r.tgl, 3, "set", r.lokasi or FOREMAN, r.label, _int(r.aktual), ("SET", r.oleh, "hasil hitung aktual (ADJUST)")))
+            lk_ = r.lokasi or FOREMAN
+            adj_.setdefault(r.tgl, set()).add(lk_)
+            if r.label != KOSONG:
+                ev.append((r.tgl, 3, "set", lk_, r.label, _int(r.aktual), ("SET", r.oleh, "hasil hitung aktual (ADJUST)")))
     pem = _pemakaian(sampai)
     peta = _peta_meja()
     idx = _idx_meja(peta)
@@ -1034,7 +1080,7 @@ def _ledger(sampai, abaikan=None):
         q["bagus_c"] += bc
         q["proses_c"] += pc
     ev = [e for e in ev if e[0] >= MULAI]  # catatan uji sebelum tanggal mulai tidak ikut dihitung
-    ev, tanpa, auto = _tentukan_meja(ev, list(antri.values()), idx)
+    ev, tanpa, auto = _tentukan_meja(ev, list(antri.values()), idx, adj_)
     tanpa = pd.DataFrame(tanpa, columns=["tgl", "prn", "nama", "label", "n"])
     tanpa.attrs["auto"] = auto
     ev.sort(key=lambda e: (e[0], e[1]))
@@ -1053,7 +1099,7 @@ def _terakhir(idx, prn, tgl):
     return None
 
 
-def _tentukan_meja(ev, antri, idx):
+def _tentukan_meja(ev, antri, idx, adj_=None):
     """Tentukan meja untuk pemakaian SAP yang operatornya tidak punya alamat hari itu, lewat stok meja (sambil menelusuri saldo hari demi hari).
     Urutan pilihan: meja terakhir operator bila stok type itu cukup; satu-satunya meja yang cukup; (butuh dicek foreman:) beberapa meja cukup -> stok terbanyak;
     tidak ada yang cukup -> meja terakhir operator / stok terbanyak. Tanpa stok dan tanpa meja terakhir -> 'tanpa meja'.
@@ -1114,13 +1160,23 @@ def _tentukan_meja(ev, antri, idx):
                          "kandidat": sorted(((l_, int(v)) for l_, v in kand.items()), key=lambda x: -x[1])})
             auto_hari.append(auto[-1])
         for e in hari:
-            if e[1] >= 3:
+            if 3 <= e[1] < SORE:
+                _terap(sal, e[2], e[3], e[4], e[5])
+        ada_ = {(e[3], e[4]) for e in hari if e[2] == "set" and e[1] == 3}
+        for lk_ in (adj_ or {}).get(tgl, ()):  # lokasi di-ADJUST: type yang tidak dihitung = 0
+            for (l2, b2), v2 in list(sal.items()):
+                if l2 == lk_ and v2 and (l2, b2) not in ada_:
+                    _terap(sal, "set", l2, b2, 0)
+                    hari.append((tgl, 3, "set", l2, b2, 0, ("SET", "sistem", "tidak dihitung saat opname = 0")))
+        for e in hari:
+            if e[1] >= SORE:
                 _terap(sal, e[2], e[3], e[4], e[5])
         for e in sore_:  # pemakaian sore dari SAP: setelah hasil hitung aktual (stok akhir shift B)
             _terap(sal, e[2], e[3], e[4], e[5])
         for x in auto_hari:  # saldo akhir hari (sudah memuat hasil hitung aktual) -> peringatan stok kurang
             x["sisa"] = int(sal.get((x["lokasi"], x["label"]), 0))
             x["kurang"] = x["sisa"] < 0 and dept_lokasi(x["lokasi"]) == "QC"
+        hari.sort(key=lambda e: e[1])
         out += hari
     return out, tanpa, auto
 
@@ -1367,8 +1423,11 @@ def meja_ringkas(pabrik, meja, tgl):
     for lb, (setv, pagi) in ada_set.items():  # hasil hitung aktual (ADJUST) = stok akhir shift B (pagi); stok awal dihitung mundur dari pergerakan shift pagi.
         d_ = out.get(lb)  # Pemakaian / afkir shift sore (SAP Shift C, input afkir Sore) mengurangi dari angka adjust itu -> SISA hari itu.
         if d_ is not None and pagi is not None:
-            awal[lb] = setv - pagi
-            d_["kor"] = 0
+            hit = setv - pagi  # stok awal yang membuat hasil pagi = hasil hitung aktual
+            if hit >= 0:
+                awal[lb], d_["kor"] = hit, 0
+            else:  # pergerakan pagi lebih besar dari hasil hitung: stok awal 0, selisihnya tampil sebagai KOREKSI (opname)
+                awal[lb], d_["kor"] = 0, hit
     for lb in set(awal) | set(akhir) | set(out):
         d = out.get(lb) or dict(_KOSONG_RINGKAS, orang=[], dari_meja=[], pic_pindah=[])
         if awal.get(lb, 0) or akhir.get(lb, 0) or any(d[k_] for k_ in _KOSONG_RINGKAS):

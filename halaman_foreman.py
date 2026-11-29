@@ -949,16 +949,21 @@ def _excel_selisih_c(tgl, lokasi):
     return _excel_selisih(tgl, list(lokasi))
 
 
-def _konfirmasi_adjust(tgl, dept, belum, oleh):
+def _konfirmasi_adjust(tgl, dept, belum, oleh, nol=()):
     """Panel konfirmasi ADJUST (menggantikan isi jendela; jendela tidak boleh bertingkat)."""
     st.warning(f"**Yakin ADJUST stok {dept} tanggal {label_ui.tgl_id(tgl)}?**")
     st.markdown(f"- {len(belum)} lokasi akan diganti stok sistemnya dengan **stok aktual** hasil hitungan:  \n"
                 + ", ".join(_lok_ringkas(lk) for lk in belum)
-                + "\n- Pemakaian dihitung lagi mulai hari berikutnya.\n- Lokasi yang tidak dihitung tidak berubah.")
+                + "\n- Type yang tidak ikut dihitung di lokasi itu otomatis menjadi **0**."
+                + "\n- Hasil hitung adalah stok akhir **shift B (pagi)**; pemakaian dan afkir shift sore hari itu tetap dikurangkan dari angka ini."
+                + "\n- Foreman yang tidak dihitung tidak berubah.")
+    if nol:
+        st.error(f"**{len(nol)} meja belum dihitung pada opname ini — stoknya akan dianggap 0:**  \n" + ", ".join(_lok_ringkas(lk) for lk in nol)
+                 + "\n\nBila ada meja yang sebenarnya masih berisi label, BATAL dulu dan isi hitungannya di menu STOK OPNAME LABEL.")
     c1, c2 = st.columns(2)
     if c1.button("YA, ADJUST SEKARANG", type="primary", width="stretch", key="sl_adj_ya"):
         with st.spinner("Menyesuaikan stok…"):
-            n = stok.opname_adjust(tgl, oleh, belum)
+            n = stok.opname_adjust(tgl, oleh, belum, nol)
         st.session_state.pop("sl_konfirm", None)
         st.session_state.update({"sl_dept": dept, "sl_tgl": tgl})
         st.session_state["il_toast"] = f"{n} lokasi {dept} di-adjust: stok aktual jadi stok awal."
@@ -983,7 +988,7 @@ def dlg_selisih():
         return
     konf = st.session_state.get("sl_konfirm")
     if konf:
-        _konfirmasi_adjust(konf[0], konf[1], konf[2], oleh)
+        _konfirmasi_adjust(konf[0], konf[1], konf[2], oleh, konf[3] if len(konf) > 3 else ())
         return
     boleh = akses.dept_boleh()
     c1, c2 = st.columns([1, 1.4], vertical_alignment="bottom")
@@ -1065,11 +1070,12 @@ def dlg_selisih():
         _ai = stok.adjust_terakhir(dept)
         if _ai:
             st.caption(f"Terakhir di-ADJUST: stok opname tanggal {label_ui.tgl_id(_ai['tgl'])} (diproses {_ai['waktu'][11:16]} {label_ui.tgl_id(_ai['waktu'][:10])}, oleh {_ai['oleh']}).")
-        st.caption(f"{len(status)} lokasi {dept} dihitung pada tanggal ini, {len(belum)} belum di-adjust. "
-                   "Stok sistem diganti angka aktual mulai tanggal opname; lokasi yang tidak dihitung tidak berubah.")
+        nol = stok.meja_belum_dihitung(tgl, dept)
+        st.caption(f"{len(status)} lokasi {dept} dihitung pada tanggal ini, {len(belum)} belum di-adjust, {len(nol)} meja belum dihitung (dianggap 0 saat ADJUST). "
+                   "ADJUST bersifat opsional: tanpa ADJUST stok tetap berjalan dari hitungan sistem. Type yang tidak dihitung menjadi 0.")
         with st.container(key="il_adj"):
-            if st.button(f"ADJUST STOK {dept}", type="primary", width="stretch", key="sl_adj", disabled=not belum):
-                st.session_state["sl_konfirm"] = (tgl, dept, belum)
+            if st.button(f"ADJUST STOK {dept}", type="primary", width="stretch", key="sl_adj", disabled=not (belum or (nol and status))):
+                st.session_state["sl_konfirm"] = (tgl, dept, belum, nol)
                 st.rerun(scope="fragment")
 
 

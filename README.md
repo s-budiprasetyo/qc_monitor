@@ -276,6 +276,10 @@ Jadwal Kerja (upload QC/SK + Setting Manual), Absensi, Lembur, tampilan admin ba
 - Foreman / admin bisa menetapkan meja (tabel baru `label_pakaimeja`: tgl, prn, label, pabrik, meja, oleh, waktu — buat tab di Google Sheet bila perlu). Bila stok meja pilihan tidak cukup muncul peringatan. Daftar "Ubah meja pemakaian SAP lainnya" untuk mengubah yang otomatis.
 - Stok Label › Per Meja: kolom DARI FOREMAN, DARI MEJA LAIN (asal meja + jumlah), PIC MENERIMA, PIC MEMAKAI.
 
-## Tahap 11h
-- Hasil hitung aktual (ADJUST opname) pada suatu tanggal = stok AKHIR SHIFT B (pagi) tanggal itu, sekaligus stok awal shift C (sore). Pemakaian sore (SAP kolom Shift = C: pcs bagus + afkir proses; input afkir foreman shift Sore) dikurangkan SETELAH angka adjust, sehingga SISA hari itu = adjust - pemakaian sore. Pemakaian pagi dihitung sebelum adjust.
-- Stok Label › Per Meja: untuk meja & type yang di-adjust hari itu, STOK AWAL dihitung mundur dari pergerakan shift pagi (adjust - pergerakan pagi) sehingga tabel cocok dan tidak minus karena riwayat hari sebelumnya. Peringatan "stok kurang" di notifikasi memakai saldo akhir hari (setelah adjust).
+## Tahap 11h-11j (lembar stok baru 20 Nov)
+- Stok dihitung dari lembar baru: `stok.MULAI` = 2026-11-20 (env `QC_MULAI_STOK`). Kejadian sebelum tanggal itu diabaikan oleh stok; REKAP PEMAKAIAN bulanan tetap penuh sebulan (tidak memakai stok). Setelah data 1-20 Nov dirapikan, ubah MULAI ke 2026-11-01.
+- Hasil hitung aktual (ADJUST) tanggal T = stok akhir SHIFT B (pagi) = stok awal shift C. Pemakaian sore (SAP kolom Shift = C; input afkir shift Sore) tetap dikurangkan setelah angka adjust (berlaku seterusnya).
+- Saat ADJUST: type yang tidak dihitung di lokasi itu otomatis 0; meja yang tidak dihitung sama sekali dianggap 0 (ada daftar & konfirmasi sebelum ADJUST). Foreman yang tidak dihitung tidak berubah. ADJUST tetap opsional; Perbaikan Data > Koreksi stok opname dapat mengisi ulang nilai type.
+- Selisih Stok Opname: kolom SISTEM = stok sistem sebelum adjust (kejadian sebelum T + pagi T), AKTUAL = hasil hitung; type yang tidak dihitung muncul dengan aktual 0.
+- Per Meja: pada meja ter-adjust, STOK AWAL = hasil hitung - pergerakan pagi; bila negatif, stok awal 0 dan selisihnya tampil di kolom KOREKSI. Kolom: DARI FOREMAN, DARI MEJA LAIN (asal+jumlah), PIC MENERIMA, PIC MEMAKAI.
+- Pemakaian SAP tanpa input alamat dipetakan ke meja lewat stok (lonceng foreman bila perlu dicek; foreman/admin dapat menetapkan meja: tabel label_pakaimeja).
