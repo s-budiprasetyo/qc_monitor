@@ -167,6 +167,21 @@ def tabel(bulan, op100=True):
     return a.sort_values(["bagian", "nama", "tgl", "label"])[KOLOM].reset_index(drop=True)
 
 
+def shift_sore(bulan):
+    """{(prn, tgl)} karyawan yang kerja shift C (sore) pada tanggal itu (tanggal = Transaction Date), dari semua baris SAP bulan itu (disimpan 60 detik)."""
+    import time
+    t = _memo.get(("sore", bulan))
+    if t and time.time() - t[0] < 60:
+        return t[1]
+    h = logic.hasil_bulan(bulan)
+    out = set()
+    if len(h) and "SAP | Shift" in h.columns and "prn" in h.columns:
+        m = h["SAP | Shift"].astype(str).str.strip().str.upper() == "C"
+        out = {(str(p), t_) for p, t_ in zip(h.loc[m, "prn"], h.loc[m, "tgl"]) if pd.notna(p)}
+    _memo[("sore", bulan)] = (time.time(), out)
+    return out
+
+
 def sore_peta(bulan):
     """{(prn, tgl, label): (bagus shift C, proses shift C)} dari SAP (kolom Shift = C = sore); pasangan label (SNI, CE7) ikut seperti di tabel()."""
     b = pcs_bagus(bulan, True)

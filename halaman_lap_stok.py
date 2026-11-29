@@ -294,6 +294,9 @@ def _tab_harian():
         _dlg_rincian(lb, tg, dept)
 
 
+_KOSONG_KEYS = ("terima", "foreman", "meja_lain", "keluar", "pakai", "sap", "afkir", "kor")
+
+
 @st.dialog("STOK LABEL MEJA", width="large")
 def _dlg_meja(lk, tg0):
     if st.session_state.get("pm_dasar") != (lk, tg0):
@@ -312,48 +315,92 @@ def _dlg_meja(lk, tg0):
         st.rerun(scope="fragment")
     pab, mj = stok._lok_pisah(lk)
     r = stok.meja_ringkas(pab, mj, tg)
-    r = {lb: v for lb, v in r.items() if v["awal"] or v["sisa"] or v["terima"] or v["sap"] or v["afkir"] or v["keluar"] or v["kor"]}
+    r = {lb: v for lb, v in r.items() if v["awal"] or v["sisa"] or v["terima"] or v["sap"] or v["afkir"] or v["keluar"] or v["kor"] or v["aktual"] is not None}
     if not r:
         st.info("Tidak ada stok maupun pergerakan label di meja ini pada tanggal tersebut.")
         return
-    pic_meja = stok.pic_meja(tg).get(lk, [])
     sv = lambda v: "–" if not v else ("+" if v > 0 else "") + _f(v)
+    ada_opname = any(v["aktual"] is not None for v in r.values())
+    gerak = lambda b_: any(b_[k_] for k_ in ("terima", "keluar", "pakai"))
+    ada_sore = any(gerak(v["s"]) for v in r.values())
 
-    def _asal(v):  # "Meja 3 · Pabrik 1: +30" per meja asal (digabung bila meja sama)
+    def _asal(b_):  # "Meja 3 · Pabrik 1: +30" per meja asal (digabung bila meja sama)
         per = {}
-        for a_, n_ in v["dari_meja"]:
+        for a_, n_ in b_["dari_meja"]:
             per[a_] = per.get(a_, 0) + n_
-        return "\n".join(f"{a_}: +{_f(n_)}" for a_, n_ in per.items()) if per else "–"
-    baris = []
-    for lb in stok.urut_label(r):
-        v = r[lb]
-        orang = v["orang"]
-        baris.append({"TYPE": lb, "STOK AWAL": _f(v["awal"]), "DARI FOREMAN": sv(v["foreman"]),
-                      "DARI MEJA LAIN": _asal(v).replace("\n", " · ") if v["meja_lain"] else "–",
-                      "PIC MENERIMA": ", ".join(v["pic_pindah"]) if v["pic_pindah"] else "–",
-                      "DIAMBIL": sv(v["keluar"]), "PAKAI SAP": sv(v["sap"]),
-                      "AFKIR": sv(v["afkir"]), "KOREKSI": sv(v["kor"]), "SISA": _f(v["sisa"]), "PIC": ", ".join(orang) if orang else "–"})
-    tot = {"TYPE": "TOTAL", "STOK AWAL": _f(sum(v["awal"] for v in r.values())), "DARI FOREMAN": sv(sum(v["foreman"] for v in r.values())),
-           "DARI MEJA LAIN": sv(sum(v["meja_lain"] for v in r.values())), "PIC MENERIMA": ", ".join(sorted({n_ for v in r.values() for n_ in v["pic_pindah"]})) or "–",
-           "DIAMBIL": sv(sum(v["keluar"] for v in r.values())),
-           "PAKAI SAP": sv(sum(v["sap"] for v in r.values())), "AFKIR": sv(sum(v["afkir"] for v in r.values())), "KOREKSI": sv(sum(v["kor"] for v in r.values())),
-           "SISA": _f(sum(v["sisa"] for v in r.values())), "PIC": ", ".join(sorted({n_ for v in r.values() for n_ in v["orang"]})) or "–"}
-    y = pd.DataFrame(baris + [tot])
-    minus = {i for i, b_ in enumerate(baris) if r[b_["TYPE"]]["sisa"] < 0}
+        return " · ".join(f"{a_}: +{_f(n_)}" for a_, n_ in per.items()) if per else "–"
 
-    def _g(df):
-        g = pd.DataFrame("", index=df.index, columns=df.columns)
-        for i in minus:
-            g.loc[i, "SISA"] = "color:#b3261e;font-weight:800"
-        g.loc[len(df) - 1, :] = "font-weight:800;background-color:#eef4ff"
-        return g
-    st.dataframe(y.style.apply(_g, axis=None), hide_index=True, width="stretch", height=min(62 + 36 * len(y), 560),
-                 column_config={**{c: st.column_config.TextColumn(c, alignment="right", width="small") for c in ("STOK AWAL", "DIAMBIL", "PAKAI SAP", "AFKIR", "KOREKSI", "SISA")},
-                                "TYPE": st.column_config.TextColumn("TYPE", width="small"),
-                                "DARI FOREMAN": st.column_config.TextColumn("DARI FOREMAN", alignment="right", width="medium"),
-                                "DARI MEJA LAIN": st.column_config.TextColumn("DARI MEJA LAIN (asal meja)", width="medium"),
-                                "PIC MENERIMA": st.column_config.TextColumn("PIC MENERIMA (label dari Foreman / meja lain)", width="medium"),
-                                "PIC": st.column_config.TextColumn("PIC MEMAKAI (hasil kerja SAP)", width="medium")})
+    def _baris(b_):
+        return {"DARI FOREMAN": sv(b_["foreman"]), "DARI MEJA LAIN": _asal(b_) if b_["meja_lain"] else "–",
+                "PIC MENERIMA": ", ".join(b_["pic_pindah"]) or "–", "DIAMBIL": sv(b_["keluar"]), "PAKAI SAP": sv(b_["sap"]), "AFKIR": sv(b_["afkir"]),
+                "PIC MEMAKAI": ", ".join(b_["orang"]) or "–"}
+
+    def _jumlah(blok_list):
+        t_ = {k_: sum(b_[k_] for b_ in blok_list) for k_ in _KOSONG_KEYS}
+        t_["dari_meja"] = [x for b_ in blok_list for x in b_["dari_meja"]]
+        t_["pic_pindah"] = sorted({n_ for b_ in blok_list for n_ in b_["pic_pindah"]})
+        t_["orang"] = sorted({n_ for b_ in blok_list for n_ in b_["orang"]})
+        return t_
+
+    def _tampil(df, merah, kolom_kanan):
+        def _g(d_):
+            g = pd.DataFrame("", index=d_.index, columns=d_.columns)
+            for i, c_ in merah:
+                g.loc[i, c_] = "color:#b3261e;font-weight:800"
+            g.loc[len(d_) - 1, :] = "font-weight:800;background-color:#eef4ff"
+            return g
+        cfg = {c: st.column_config.TextColumn(c, alignment="right", width="medium" if len(c) > 9 else "small") for c in kolom_kanan}
+        cfg.update({"TYPE": st.column_config.TextColumn("TYPE", width="small"),
+                    "DARI FOREMAN": st.column_config.TextColumn("DARI FOREMAN", alignment="right", width="medium"),
+                    "DARI MEJA LAIN": st.column_config.TextColumn("DARI MEJA LAIN (asal meja)", width="medium"),
+                    "PIC MENERIMA": st.column_config.TextColumn("PIC MENERIMA (dari Foreman / meja lain)", width="medium"),
+                    "PIC MEMAKAI": st.column_config.TextColumn("PIC MEMAKAI (hasil kerja SAP)", width="medium")})
+        st.dataframe(df.style.apply(_g, axis=None), hide_index=True, width="stretch", height=min(62 + 36 * len(df), 560), column_config=cfg)
+
+    urut = stok.urut_label(r)
+    minus = False
+    # ---- SHIFT B (PAGI)
+    st.markdown("**SHIFT B (PAGI)**")
+    bp, merah = [], []
+    for i, lb in enumerate(urut):
+        v = r[lb]
+        b_ = v["p"]
+        sis = v["sistem_pagi"] if ada_opname and v["aktual"] is not None else v["akhir_pagi"]
+        row = {"TYPE": lb, "STOK AWAL": _f(v["awal"]), **{k_: x_ for k_, x_ in _baris(b_).items() if k_ != "PIC MEMAKAI"}}
+        row["STOK AKHIR"] = _f(sis)
+        if ada_opname:
+            row["HITUNG AKTUAL"] = _f(v["aktual"]) if v["aktual"] is not None else "–"
+            row["SELISIH"] = sv(v["aktual"] - sis) if v["aktual"] is not None else "–"
+        row["PIC MEMAKAI"] = _baris(b_)["PIC MEMAKAI"]
+        bp.append(row)
+        if sis < 0 and v["aktual"] is None:
+            merah.append((i, "STOK AKHIR")); minus = True
+    tp = _jumlah([r[lb]["p"] for lb in urut])
+    tot = {"TYPE": "TOTAL", "STOK AWAL": _f(sum(r[lb]["awal"] for lb in urut)), **{k_: x_ for k_, x_ in _baris(tp).items() if k_ != "PIC MEMAKAI"},
+           "STOK AKHIR": _f(sum((r[lb]["sistem_pagi"] if ada_opname and r[lb]["aktual"] is not None else r[lb]["akhir_pagi"]) for lb in urut))}
+    if ada_opname:
+        tot["HITUNG AKTUAL"] = _f(sum(r[lb]["aktual"] or 0 for lb in urut))
+        tot["SELISIH"] = sv(sum((r[lb]["aktual"] - r[lb]["sistem_pagi"]) for lb in urut if r[lb]["aktual"] is not None))
+    tot["PIC MEMAKAI"] = ", ".join(tp["orang"]) or "–"
+    kanan = ["STOK AWAL", "DIAMBIL", "PAKAI SAP", "AFKIR", "STOK AKHIR", "HITUNG AKTUAL", "SELISIH"]
+    _tampil(pd.DataFrame(bp + [tot]), merah, kanan)
+    # ---- SHIFT C (SORE): hanya bila ada pergerakan sore
+    if ada_sore:
+        st.markdown("**SHIFT C (SORE)** — dimulai dari " + ("hasil hitung aktual shift B" if ada_opname else "stok akhir shift B"))
+        bs, merah2 = [], []
+        for i, lb in enumerate(urut):
+            v = r[lb]
+            row = {"TYPE": lb, "STOK AWAL SORE": _f(v["akhir_pagi"]), **{k_: x_ for k_, x_ in _baris(v["s"]).items() if k_ != "PIC MEMAKAI"},
+                   "SISA AKHIR HARI": _f(v["sisa"]), "PIC MEMAKAI": _baris(v["s"])["PIC MEMAKAI"]}
+            bs.append(row)
+            if v["sisa"] < 0:
+                merah2.append((i, "SISA AKHIR HARI")); minus = True
+        ts = _jumlah([r[lb]["s"] for lb in urut])
+        tots = {"TYPE": "TOTAL", "STOK AWAL SORE": _f(sum(r[lb]["akhir_pagi"] for lb in urut)), **{k_: x_ for k_, x_ in _baris(ts).items() if k_ != "PIC MEMAKAI"},
+                "SISA AKHIR HARI": _f(sum(r[lb]["sisa"] for lb in urut)), "PIC MEMAKAI": ", ".join(ts["orang"]) or "–"}
+        _tampil(pd.DataFrame(bs + [tots]), merah2, ["STOK AWAL SORE", "DIAMBIL", "PAKAI SAP", "AFKIR", "SISA AKHIR HARI"])
+    else:
+        st.caption("Tidak ada pergerakan shift sore pada tanggal ini: STOK AKHIR shift B = sisa akhir hari" + (" (= hasil hitung aktual)." if ada_opname else "."))
     if minus:
         st.error("Ada type MINUS. Kemungkinan karyawan menyimpan label, mengambil dari meja lain, atau salah input. Perbaiki lewat Perbaikan Data / Notifikasi Stok di halaman Foreman.")
     kl = stok.keluar_rinci(pab, mj, tg)
@@ -364,8 +411,9 @@ def _dlg_meja(lk, tg0):
                      hide_index=True, width="stretch", height=min(62 + 36 * len(kl), 360),
                      column_config={"DIAMBIL": st.column_config.TextColumn("DIAMBIL", alignment="right", width="small"),
                                     "JAM": st.column_config.TextColumn("JAM", width="small"), "TYPE": st.column_config.TextColumn("TYPE", width="small")})
-    st.caption("DARI FOREMAN = label diterima dari Foreman. DARI MEJA LAIN = label yang dipindah/diambil dari meja lain (asal meja dan jumlahnya). PIC MENERIMA = yang menerima label dari Foreman / meja lain; PIC MEMAKAI = operator yang mengerjakan type itu (hasil kerja SAP). KOREKSI = selisih hasil hitung aktual (opname) terhadap stok sistem. DIAMBIL = label keluar dari meja ini (diambil operator lain, dibawa pindah meja, atau dikembalikan ke Foreman). "
-               "SISA hari ini = STOK AWAL besok.")
+    st.caption("STOK AKHIR (shift B) = stok awal + pergerakan pagi menurut sistem; HITUNG AKTUAL = hasil opname (ADJUST) akhir shift B, tampil hanya bila ada opname; SELISIH = aktual - sistem. "
+               "Shift C (sore) dimulai dari hasil hitung aktual (atau stok akhir shift B bila tidak ada opname). DARI MEJA LAIN = label yang dipindah dari meja lain (asal meja dan jumlahnya). "
+               "DIAMBIL = label keluar dari meja ini. SISA AKHIR HARI = STOK AWAL besok.")
 
 
 def _tab_meja():

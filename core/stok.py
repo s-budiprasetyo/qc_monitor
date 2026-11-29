@@ -990,6 +990,10 @@ def _ledger(sampai, abaikan=None):
     data.muat(["label_terima", "label_distribusi", "label_meja", "label_pindah", "label_kosong", "label_hitung", "label_afkir", "label_pindahmeja", "label_pakaimeja",
                "karyawan", "alias"] + [f"hasil_{b}" for b in pd.period_range(MULAI[:7], sampai[:7], freq="M")])
     ev = []  # (tgl, urutan, jenis, lokasi, label, nilai)
+    sore_ = set()  # (prn, tgl) karyawan shift C: label yang masuk / pindah di hari itu terjadi SETELAH hasil hitung aktual (stok akhir shift B)
+    for b_ in pd.period_range(MULAI[:7], sampai[:7], freq="M"):
+        sore_ |= laporan.shift_sore(str(b_))
+    o1 = lambda prn, tgl: SORE if (str(prn), tgl) in sore_ else 1
     adj_ = {}  # tgl -> {lokasi yang di-ADJUST}: type yang tidak dihitung di lokasi itu otomatis jadi 0
     for r in data.baca("label_terima").itertuples():
         ev.append((r.tgl, 1, "tambah", foreman_dept(getattr(r, "dept", "") or "QC"), r.label, _int(r.jumlah), ("TERIMA", r.oleh, "label diterima dari packing")))
@@ -999,13 +1003,15 @@ def _ledger(sampai, abaikan=None):
         ev.append((r.tgl, 1, "tambah", foreman_dept(r.ke), r.label, n, ("DISTR_MASUK", r.oleh, f"distribusi dari {r.dari}")))
     for r in data.baca("label_meja").itertuples():
         n = _int(r.jumlah)
-        ev.append((r.tgl, 1, "tambah", foreman_dept(dept_pabrik(r.pabrik)), r.label, -n, ("KIRIM_MEJA", r.oleh, f"keluar ke {lok_nama(lok(r.pabrik, str(r.meja)))} ({r.nama})")))
-        ev.append((r.tgl, 1, "tambah", lok(r.pabrik, str(r.meja)), r.label, n, ("TERIMA_MEJA", r.nama or r.oleh, "label diterima di meja")))
+        u = o1(r.prn, r.tgl)
+        ev.append((r.tgl, u, "tambah", foreman_dept(dept_pabrik(r.pabrik)), r.label, -n, ("KIRIM_MEJA", r.oleh, f"keluar ke {lok_nama(lok(r.pabrik, str(r.meja)))} ({r.nama})")))
+        ev.append((r.tgl, u, "tambah", lok(r.pabrik, str(r.meja)), r.label, n, ("TERIMA_MEJA", r.nama or r.oleh, "label diterima di meja")))
     for r in data.baca("label_pindah").itertuples():
         n = _int(r.jumlah)
         ke = foreman_dept(dept_pabrik(r.dari_pabrik)) if not r.ke_pabrik else lok(r.ke_pabrik, str(r.ke_meja))
-        ev.append((r.tgl, 1, "tambah", lok(r.dari_pabrik, str(r.dari_meja)), r.label, -n, ("PINDAH_KELUAR", r.oleh, f"dipindah ke {lok_nama(ke)}")))
-        ev.append((r.tgl, 1, "tambah", ke, r.label, n, ("PINDAH_MASUK", r.oleh, f"dipindah dari {lok_nama(lok(r.dari_pabrik, str(r.dari_meja)))}")))
+        u = o1(getattr(r, "prn", ""), r.tgl)
+        ev.append((r.tgl, u, "tambah", lok(r.dari_pabrik, str(r.dari_meja)), r.label, -n, ("PINDAH_KELUAR", r.oleh, f"dipindah ke {lok_nama(ke)}")))
+        ev.append((r.tgl, u, "tambah", ke, r.label, n, ("PINDAH_MASUK", r.oleh, f"dipindah dari {lok_nama(lok(r.dari_pabrik, str(r.dari_meja)))}")))
     for r in data.baca("label_kosong").itertuples():
         ev.append((r.tgl, 0, "reset", r.pabrik, "", 0, ("RESET", getattr(r, "oleh", ""), "meja dikosongkan")))
     h = data.baca("label_hitung")
@@ -1036,15 +1042,16 @@ def _ledger(sampai, abaikan=None):
             continue
         dari = lok(r.dari_pabrik, str(r.dari_meja))
         ke = lok(r.ke_pabrik, str(r.ke_meja))
+        u2 = SORE if (str(r.prn), r.tgl) in sore_ else 2
         used, bawa, kor = _int(r.bagus), _int(getattr(r, "bawa", 0)), _int(getattr(r, "koreksi", 0))
         if used:
-            ev.append((r.tgl, 2, "tambah", dari, r.label, -used, ("PM_PAKAI", r.nama, "pcs bagus di meja lama (pindah meja)")))
+            ev.append((r.tgl, u2, "tambah", dari, r.label, -used, ("PM_PAKAI", r.nama, "pcs bagus di meja lama (pindah meja)")))
             pakai[(r.prn, r.tgl, r.label)] += used
         if kor:
-            ev.append((r.tgl, 2, "tambah", dari, r.label, kor, ("PM_KOREKSI", r.nama, "koreksi sisa fisik saat pindah meja")))
+            ev.append((r.tgl, u2, "tambah", dari, r.label, kor, ("PM_KOREKSI", r.nama, "koreksi sisa fisik saat pindah meja")))
         if bawa:
-            ev.append((r.tgl, 2, "tambah", dari, r.label, -bawa, ("PM_KELUAR", r.nama, f"dibawa ke {lok_nama(ke)}")))
-            ev.append((r.tgl, 2, "tambah", ke, r.label, bawa, ("PM_MASUK", r.nama, f"dibawa dari {lok_nama(dari)}")))
+            ev.append((r.tgl, u2, "tambah", dari, r.label, -bawa, ("PM_KELUAR", r.nama, f"dibawa ke {lok_nama(ke)}")))
+            ev.append((r.tgl, u2, "tambah", ke, r.label, bawa, ("PM_MASUK", r.nama, f"dibawa dari {lok_nama(dari)}")))
     # Pemakaian SAP (pcs bagus + afkir proses) per (operator, hari, type): meja ditentukan berurutan —
     # 1) keputusan foreman/admin (label_pakaimeja), 2) alamat operator hari itu (input label / pindah meja), 3) otomatis lewat stok meja (_tentukan_meja).
     putus = {}
@@ -1374,25 +1381,34 @@ def stok_meja(pabrik, meja, sampai=None):
     return stok_lokasi(lok(pabrik, str(meja)), sampai)
 
 
+def _blok_kosong():
+    return dict(_KOSONG_RINGKAS, orang=[], dari_meja=[], pic_pindah=[])
+
+
 def meja_ringkas(pabrik, meja, tgl):
-    """Per type di satu meja pada tanggal tgl: {label: dict(awal=sisa akhir hari sebelumnya, terima=masuk hari itu, keluar, pakai=SAP+afkir, sisa=stok akhir hari)}.
-    Satu kali penelusuran kejadian (memo)."""
+    """Per type di satu meja pada tanggal tgl, dipisah shift B (pagi) dan C (sore):
+    {label: dict(awal=sisa kemarin, <total hari: terima, foreman, meja_lain, keluar, pakai, sap, afkir, kor, orang, dari_meja, pic_pindah>, sisa=stok akhir hari,
+                 p=blok pagi, s=blok sore, akhir_pagi=stok akhir shift B (= hasil hitung aktual bila di-ADJUST), aktual=hasil hitung aktual atau None, sistem_pagi=stok sistem sebelum hitung)}.
+    Hari pertama lembar stok (MULAI): stok awal dihitung mundur dari hasil hitung aktual. Satu kali penelusuran kejadian (memo)."""
     lk = lok(pabrik, str(meja))
     ev, _t = _ledger_c(hari_ini())
-    sal, awal, out, ada_set = defaultdict(int), None, {}, {}
-    for tg, _o, jenis, lk2, lb, v, *k in ev:
+    sal, awal, out = defaultdict(int), None, {}
+    akhir_pagi, aktual, sistem_pagi = {}, {}, {}
+    for tg, o, jenis, lk2, lb, v, *k in ev:
         if tg > tgl:
             break
-        if tg == tgl and jenis == "set" and lk2 == lk and lb:
-            ada_set[lb] = [v, None]  # [nilai hasil hitung aktual, pergerakan sebelum hitung (shift pagi)]
         if tg == tgl and awal is None:
             awal = {kk[1]: vv for kk, vv in sal.items() if kk[0] == lk}
         if tg == tgl and lk2 == lk and lb and jenis in ("tambah", "set"):
+            sore = o >= SORE
             g = _GRUP.get(k[0][0], "KOREKSI") if k else "KOREKSI"
-            d = out.setdefault(lb, dict(_KOSONG_RINGKAS, orang=[], dari_meja=[], pic_pindah=[]))
+            bl = out.setdefault(lb, {"p": _blok_kosong(), "s": _blok_kosong()})
+            d = bl["s" if sore else "p"]
             dv = (v - sal.get((lk2, lb), 0)) if jenis == "set" else v
-            if jenis == "set" and lb in ada_set and tg == tgl:
-                ada_set[lb][1] = d["terima"] + d["keluar"] + d["pakai"]
+            if jenis == "set":
+                aktual[lb] = v
+                sistem_pagi[lb] = sal.get((lk2, lb), 0)
+                akhir_pagi[lb] = v
             kat_ = k[0][0] if k else ""
             nm_ = k[0][1] if k and len(k[0]) > 1 else ""
             pindah_ = kat_ in ("PINDAH_MASUK", "PM_MASUK")
@@ -1413,25 +1429,38 @@ def meja_ringkas(pabrik, meja, tgl):
             elif g in ("SAP", "AFKIR"):
                 d["pakai"] += dv
                 d["sap" if g == "SAP" else "afkir"] += dv
-            else:
+            elif jenis != "set":
                 d["kor"] += dv
         _terap(sal, jenis, lk2, lb, v)
+        if tg == tgl and lk2 == lk and lb and o < SORE and jenis == "tambah":
+            akhir_pagi[lb] = sal.get((lk2, lb), 0)
     akhir = {kk[1]: vv for kk, vv in sal.items() if kk[0] == lk}
     if awal is None:
         awal = dict(akhir)
     hasil = {}
-    for lb, (setv, pagi) in ada_set.items():  # hasil hitung aktual (ADJUST) = stok akhir shift B (pagi); stok awal dihitung mundur dari pergerakan shift pagi.
-        d_ = out.get(lb)  # Pemakaian / afkir shift sore (SAP Shift C, input afkir Sore) mengurangi dari angka adjust itu -> SISA hari itu.
-        if d_ is not None and pagi is not None:
-            hit = setv - pagi  # stok awal yang membuat hasil pagi = hasil hitung aktual
-            if hit >= 0:
-                awal[lb], d_["kor"] = hit, 0
-            else:  # pergerakan pagi lebih besar dari hasil hitung: stok awal 0, selisihnya tampil sebagai KOREKSI (opname)
-                awal[lb], d_["kor"] = 0, hit
     for lb in set(awal) | set(akhir) | set(out):
-        d = out.get(lb) or dict(_KOSONG_RINGKAS, orang=[], dari_meja=[], pic_pindah=[])
-        if awal.get(lb, 0) or akhir.get(lb, 0) or any(d[k_] for k_ in _KOSONG_RINGKAS):
-            hasil[lb] = {"awal": awal.get(lb, 0), **d, "sisa": akhir.get(lb, 0)}
+        bl = out.get(lb) or {"p": _blok_kosong(), "s": _blok_kosong()}
+        pg, sr = bl["p"], bl["s"]
+        a0 = awal.get(lb, 0)
+        if lb in aktual:
+            gerak = pg["terima"] + pg["keluar"] + pg["pakai"] + pg["kor"]
+            if tgl == MULAI:  # lembar baru: belum ada sisa kemarin -> stok awal dihitung mundur dari hasil hitung; selisih negatif tampil sebagai koreksi
+                hit = aktual[lb] - gerak
+                a0, kor_ = (hit, 0) if hit >= 0 else (0, hit)
+                sistem_pagi[lb] = a0 + gerak
+            else:
+                kor_ = aktual[lb] - sistem_pagi[lb]
+            pg["kor"] += kor_
+            ap = aktual[lb]
+        else:
+            ap = akhir_pagi.get(lb, a0 + pg["terima"] + pg["keluar"] + pg["pakai"] + pg["kor"])
+        tot = {k_: pg[k_] + sr[k_] for k_ in _KOSONG_RINGKAS}
+        tot["orang"] = list(dict.fromkeys(pg["orang"] + sr["orang"]))
+        tot["pic_pindah"] = list(dict.fromkeys(pg["pic_pindah"] + sr["pic_pindah"]))
+        tot["dari_meja"] = pg["dari_meja"] + sr["dari_meja"]
+        if a0 or akhir.get(lb, 0) or any(tot[k_] for k_ in _KOSONG_RINGKAS) or lb in aktual:
+            hasil[lb] = {"awal": a0, **tot, "sisa": akhir.get(lb, 0), "p": pg, "s": sr, "akhir_pagi": ap, "aktual": aktual.get(lb),
+                         "sistem_pagi": sistem_pagi.get(lb, ap)}
     return hasil
 
 

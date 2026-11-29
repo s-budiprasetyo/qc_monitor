@@ -1258,7 +1258,7 @@ def _isi_semua(isi):
         st.session_state[k] = v
 
 
-def _tab_pindah_stok(oleh):
+def _tab_pindah_stok_form(oleh):
     """Foreman memindahkan stok label dari satu meja ke meja lain, atau menariknya kembali ke stok Foreman."""
     tgl = _tgl_iso(st.date_input("Tanggal pemindahan", value=label.hari_ini(), max_value=label.hari_ini(), format="DD/MM/YYYY", key="pf_tgl"))
     dp, dm = label_ui.pilih_meja("pf_a", "DARI", wajib=True, bawaan=(None, None))
@@ -1300,6 +1300,36 @@ def _tab_pindah_stok(oleh):
                 st.session_state.pop(k, None)
             st.session_state["pf_toast"] = f"{len(hasil)} type dipindahkan ke {tujuan_t}."
             st.rerun(scope="fragment")
+
+
+def _tab_pindah_stok(oleh):
+    _tab_pindah_stok_form(oleh)
+    _daftar_pindah(oleh)
+
+
+def _daftar_pindah(oleh):
+    """Semua pemindahan stok pada tanggal yang dipilih (dibuat foreman maupun operator); yang salah bisa dihapus (tercatat di riwayat)."""
+    tg = st.session_state.get("pf_tgl") or label.hari_ini()
+    tgl = _tgl_iso(tg) if hasattr(tg, "strftime") else str(tg)
+    d = stok.pindah_daftar(None, tgl)
+    st.markdown("---")
+    st.markdown(f"**PEMINDAHAN STOK TANGGAL {label_ui.tgl_id(tgl).upper()}**")
+    if d.empty:
+        st.caption("Belum ada pemindahan pada tanggal ini.")
+        return
+    st.caption("Salah memindahkan? Hapus pemindahannya di sini; stok kedua meja kembali seperti sebelum dipindah. Penghapusan tercatat di riwayat atas nama Anda.")
+    for r in d.itertuples():
+        asal = label.nama_meja(r.dari_pabrik, r.dari_meja)
+        tuju = "Foreman" if not r.ke_pabrik else label.nama_meja(r.ke_pabrik, r.ke_meja)
+        with st.container(border=True, key=f"pdh_{r.id}"):
+            st.markdown(f"**{r.label}** · {_ang(r.jumlah)} pcs  \n{asal} → {tuju}")
+            st.caption(f"{str(r.waktu)[:5]} · oleh {r.oleh}")
+            with st.popover("🗑 Hapus pemindahan", width="stretch"):
+                st.warning(f"Hapus pemindahan {r.label} {_ang(r.jumlah)} pcs dari {asal} ke {tuju}?")
+                if st.button("YA, HAPUS", type="primary", key=f"pdh_ya_{r.id}", width="stretch"):
+                    stok.pindah_hapus(r.id, oleh)
+                    st.session_state["pf_toast"] = "Pemindahan dihapus."
+                    st.rerun(scope="fragment")
 
 
 def _tampil_dampak(kunci):

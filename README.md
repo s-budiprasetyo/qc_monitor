@@ -283,3 +283,11 @@ Jadwal Kerja (upload QC/SK + Setting Manual), Absensi, Lembur, tampilan admin ba
 - Selisih Stok Opname: kolom SISTEM = stok sistem sebelum adjust (kejadian sebelum T + pagi T), AKTUAL = hasil hitung; type yang tidak dihitung muncul dengan aktual 0.
 - Per Meja: pada meja ter-adjust, STOK AWAL = hasil hitung - pergerakan pagi; bila negatif, stok awal 0 dan selisihnya tampil di kolom KOREKSI. Kolom: DARI FOREMAN, DARI MEJA LAIN (asal+jumlah), PIC MENERIMA, PIC MEMAKAI.
 - Pemakaian SAP tanpa input alamat dipetakan ke meja lewat stok (lonceng foreman bila perlu dicek; foreman/admin dapat menetapkan meja: tabel label_pakaimeja).
+
+## Tahap 11k
+- Label masuk meja (diterima dari Foreman, dari meja lain, pindah label, pindah meja operator) milik karyawan yang bekerja shift C (kolom Shift SAP = C pada Transaction Date hari itu) dihitung SETELAH hasil hitung aktual (opname = stok akhir shift B), jadi menjadi tambahan stok awal sore. Tanpa baris SAP = pagi.
+- Perbaikan Data (halaman Foreman) > Pindah / tarik stok meja: daftar semua pemindahan pada tanggal yang dipilih dengan tombol Hapus (tercatat di riwayat "hapus pemindahan").
+
+## Tahap 11l
+- Stok Label › Per Meja dipisah per shift: SHIFT B (PAGI) = stok awal (sisa kemarin), dari Foreman, dari meja lain, diambil, pakai SAP, afkir, STOK AKHIR (sistem), HITUNG AKTUAL + SELISIH (kolom ini hanya muncul bila meja itu di-opname hari itu), lalu SHIFT C (SORE) = stok awal sore (= hasil hitung aktual / stok akhir pagi), diterima, diambil, pakai, afkir, SISA AKHIR HARI. Tabel sore hanya tampil bila ada pergerakan sore. Hari pertama lembar stok (20 Nov): stok awal dihitung mundur dari hasil hitung.
+- `stok.meja_ringkas` kini juga mengembalikan p (blok pagi), s (blok sore), akhir_pagi, aktual, sistem_pagi.
