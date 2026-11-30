@@ -1494,34 +1494,189 @@ def _pakai_hitung():
     return _hitung_cache("pakai", stok.pakai_buka)
 
 
-def _kartu_pakai(a, oleh, semua, lengkap=False):
-    """Pemakaian SAP operator tanpa input alamat: sistem memilih meja lewat stok; foreman / admin bisa menetapkan meja lain."""
-    tg = f"{a['tgl'][8:]}/{a['tgl'][5:7]}"
-    k = a["id"].replace(" ", "_").replace("|", "_")
-    stk = dict(a["kandidat"])
-    opsi = list(dict.fromkeys([a["lokasi"]] + [l_ for l_, _v in a["kandidat"]]))
-    for l_ in semua:
-        if l_ not in opsi:
-            opsi.append(l_)
-    with st.container(border=True, key=f"pk_{k}"):
-        tanda = "Diputuskan" if a["status"] == "putus" else "Dipilih sistem"
-        st.markdown(f"**{tg} · {a['nama']}** memakai **{a['label']}** {_ang(a['n'])} pcs (hasil kerja SAP), tidak ada input alamat meja. "
-                    f"<span style='background:#e8f0fe;color:#0b3d91;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:800'>{tanda}: {html.escape(stok.lok_nama(a['lokasi']))}</span>",
-                    unsafe_allow_html=True)
-        if a["alasan"]:
-            st.caption(a["alasan"])
-        if a["kurang"]:
-            st.warning(f"Stok {a['label']} di {stok.lok_nama(a['lokasi'])} tidak mencukupi (menjadi {_ang(a['sisa'])}). "
-                       "Periksa ketersediaan stok di meja itu, atau pilih meja lain yang memang berisi label ini.")
-        baru = st.selectbox("Dipakai di meja", opsi, index=opsi.index(a["lokasi"]),
-                            format_func=lambda x: f"{stok.lok_nama(x)} (stok {_ang(stk.get(x, 0))})", key=f"pkm_{k}")
-        if st.button("SIMPAN MEJA" if a["status"] == "putus" or baru != a["lokasi"] else "SETUJUI MEJA INI", type="primary", key=f"pks_{k}", width="stretch"):
-            g = stok.pakai_putus(a["tgl"], a["prn"], a["label"], baru, oleh)
+def _ps_opsi():
+    return [stok.lok(p_, m_) for p_ in label.PABRIK for m_ in label.meja_daftar(p_)]
+
+
+def _ps_reset(prn, tgl):
+    for k_ in [k_ for k_ in st.session_state if str(k_).startswith(f"ps_{prn}_{tgl}_")]:
+        st.session_state.pop(k_, None)
+
+
+def _ps_editor(a, prn, tgl, oleh, opsi, cache):
+    """Satu type label: meja pemotong stok. Boleh dipecah ke beberapa meja (karyawan pindah meja dengan type yang sama)."""
+    lb = a["label"]
+    k = f"ps_{prn}_{tgl}_{lb}"
+    total = a["bagus"] - sum(n_ for _l, n_ in a["pm"])
+    seg0 = list(a["segmen"]) or []
+    skrg = {}
+    for l_, n_ in seg0:
+        skrg[l_] = skrg.get(l_, 0) + n_
+    if f"{k}_cnt" not in st.session_state:
+        st.session_state[f"{k}_cnt"] = max(len(seg0), 1)
+        for i, (l_, n_) in enumerate(seg0):
+            st.session_state[f"{k}_m{i}"] = l_
+            st.session_state[f"{k}_n{i}"] = int(n_)
+    cnt = st.session_state[f"{k}_cnt"]
+    warna_sumber = {"keputusan foreman": "#e8f0fe;color:#0b3d91", "input karyawan": "#e6f4ea;color:#137333"}.get(a["sumber"], "#fef3c7;color:#92400e")
+    with st.container(border=True, key=f"{k}_box"):
+        st.markdown(f"**{html.escape(lb)}** · {html.escape(a['tipe']) + ' ' if a['tipe'] != lb else ''}{html.escape(a['warna'])} · Pabrik {html.escape(a['pabrik']) or '-'} · {html.escape(a['forming']) or '-'} · {a['op']} "
+                    f"· PCS BAGUS **{_ang(a['bagus'])}** "
+                    f"<span style='background:{warna_sumber};border-radius:999px;padding:2px 10px;font-size:12px;font-weight:800'>{a['sumber']}</span>", unsafe_allow_html=True)
+        if a["pm"]:
+            st.caption("Sudah dicatat karyawan lewat Pindah Meja (tidak diubah di sini): " + " · ".join(f"{stok.lok_nama(l_)} {_ang(n_)} pcs" for l_, n_ in a["pm"])
+                       + f". Sisa yang bisa diatur: {_ang(total)} pcs.")
+        if total <= 0:
+            return
+        if not seg0:
+            st.warning("Belum ada meja untuk pemakaian ini. Pilih meja di bawah.")
+        c = st.columns([3, 1.3, 1, 1, 0.5])
+        for t_, w_ in zip(("Meja", "Pcs bagus", "Stok awal", "Stok akhir", ""), c):
+            w_.caption(t_)
+        pil, jml = [], []
+        for i in range(cnt):
+            c = st.columns([3, 1.3, 1, 1, 0.5], vertical_alignment="center")
+            kini = st.session_state.get(f"{k}_m{i}")
+            o_ = opsi if kini in opsi or not kini else opsi + [kini]
+            if f"{k}_m{i}" not in st.session_state:
+                st.session_state[f"{k}_m{i}"] = (pil[-1] if pil else o_[0])
+            lk = c[0].selectbox("Meja", o_, format_func=stok.lok_nama, key=f"{k}_m{i}", label_visibility="collapsed")
+            pil.append(lk)
+            if i < cnt - 1:
+                if f"{k}_n{i}" not in st.session_state:
+                    st.session_state[f"{k}_n{i}"] = max(1, min(total - sum(jml) - 1, total // 2))
+                n = c[1].number_input("Pcs", min_value=1, max_value=max(total, 1), step=1, key=f"{k}_n{i}", label_visibility="collapsed")
+            else:
+                n = total - sum(jml)
+                c[1].markdown(f"<div style='font-weight:800;padding:6px 0;color:{'#b3261e' if n <= 0 else '#0b3d91'}'>{_ang(n)}</div>", unsafe_allow_html=True)
+            jml.append(int(n))
+            if lk not in cache:
+                pb, mj = stok._lok_pisah(lk)
+                cache[lk] = stok.meja_ringkas(pb, mj, tgl).get(lb) or {"awal": 0, "sisa": 0}
+            v = cache[lk]
+            akhir = int(v["sisa"]) + int(skrg.get(lk, 0)) - int(n)
+            c[2].markdown(f"<div style='padding:6px 0'>{_ang(v['awal'])}</div>", unsafe_allow_html=True)
+            c[3].markdown(f"<div style='padding:6px 0;font-weight:800;color:{'#b3261e' if akhir < 0 else '#0b3d91'}'>{_ang(akhir)}</div>", unsafe_allow_html=True)
+            if cnt > 1 and c[4].button("✕", key=f"{k}_x{i}", help="Hapus baris ini"):
+                for j in range(i, cnt - 1):
+                    for s_ in ("m", "n"):
+                        if f"{k}_{s_}{j + 1}" in st.session_state:
+                            st.session_state[f"{k}_{s_}{j}"] = st.session_state[f"{k}_{s_}{j + 1}"]
+                for s_ in ("m", "n"):
+                    st.session_state.pop(f"{k}_{s_}{cnt - 1}", None)
+                st.session_state[f"{k}_cnt"] = cnt - 1
+                st.rerun(scope="fragment")
+        if jml and jml[-1] <= 0:
+            st.error("Jumlah di baris terakhir harus lebih dari 0: kurangi jumlah baris sebelumnya.")
+        st.caption("Stok akhir = sisa akhir hari di meja itu setelah pemakaian ini (pratinjau sebelum disimpan).")
+        b = st.columns([1.4, 1, 1.4])
+        if b[0].button("+ Pindah meja (pecah)", key=f"{k}_add", width="stretch", disabled=cnt >= 5 or total < 2):
+            st.session_state[f"{k}_cnt"] = cnt + 1
+            st.rerun(scope="fragment")
+        simpan = b[1].button("Simpan", key=f"{k}_save", type="primary", width="stretch", disabled=bool(jml and jml[-1] <= 0))
+        if a["putus"] and b[2].button("Kembalikan ke otomatis", key=f"{k}_auto", width="stretch"):
+            stok.pakai_hapus(tgl, prn, lb, oleh)
+            _ps_reset(prn, tgl)
+            st.session_state["pf_toast"] = "Dikembalikan ke otomatis."
+            st.rerun(scope="fragment")
+        if simpan:
+            seg = [(pil[0], None)] if len(pil) == 1 else list(zip(pil, jml))
+            g = stok.pakai_bagi(tgl, prn, lb, seg, oleh)
             if g:
                 st.error(g)
             else:
-                st.session_state["pf_toast"] = "Meja pemakaian ditetapkan."
+                _ps_reset(prn, tgl)
+                st.session_state["pf_toast"] = f"Meja pemakaian {lb} tersimpan."
                 st.rerun(scope="fragment")
+
+
+def _ps_detail(prn, tgl, oleh):
+    nama = ""
+    g, _p = stok.pakai_matriks(tgl[:7])
+    x = g[(g["prn"] == prn) & (g["tgl"] == tgl)]
+    if len(x):
+        nama = x.iloc[0]["nama"]
+    if st.button("◀ Kembali ke tabel", key="ps_back"):
+        _ps_reset(prn, tgl)
+        st.session_state.pop("ps_sel", None)
+        st.session_state["ps_n"] = st.session_state.get("ps_n", 0) + 1
+        st.rerun(scope="fragment")
+    st.markdown(f"**TANGGAL**: {label_ui.tgl_id(tgl)} · **NAMA**: {html.escape(nama)}", unsafe_allow_html=True)
+    st.caption("Meja terisi otomatis dari input karyawan (atau tebakan sistem bila tidak ada). Ganti meja, atau pecah bila karyawan pindah meja dengan type yang sama. "
+               "Simpan = keputusan Foreman; stok awal / akhir meja langsung dihitung ulang.")
+    rinci = stok.pakai_rinci(prn, tgl)
+    if not rinci:
+        st.info("Tidak ada pemakaian label (OP100) dari SAP untuk karyawan ini pada tanggal tersebut.")
+        return
+    opsi, cache = _ps_opsi(), {}
+    for a in rinci:
+        _ps_editor(a, prn, tgl, oleh, opsi, cache)
+
+
+def _matriks_sap(oleh):
+    """Matriks karyawan x tanggal berisi pcs bagus SAP (OP100); klik sel -> rincian per type dengan meja pemakaian yang bisa diubah / dipecah."""
+    st.markdown("**PEMAKAIAN SAP PER KARYAWAN**")
+    sel = st.session_state.get("ps_sel")
+    if sel:
+        _ps_detail(sel[0], sel[1], oleh)
+        return
+    mulai = pd.Period(stok.MULAI[:7], freq="M")
+    sekarang = pd.Period(label.hari_ini().strftime("%Y-%m"), freq="M")
+    opsi = [str(p_) for p_ in pd.period_range(mulai, sekarang, freq="M")]
+    c = st.columns([1.3, 2], vertical_alignment="bottom")
+    bln = c[0].selectbox("Bulan", opsi, index=len(opsi) - 1, key="ps_bln")
+    g, pen = stok.pakai_matriks(bln)
+    if g.empty:
+        st.info("Belum ada pemakaian SAP pada bulan ini.")
+        return
+    bag = ["Semua"] + sorted(g["bagian"].unique())
+    pil = c[1].segmented_control("Bagian", bag, default="Semua", key="ps_bag", label_visibility="collapsed") or "Semua"
+    if pil != "Semua":
+        g = g[g["bagian"] == pil]
+    awal = max(date.fromisoformat(stok.MULAI), date.fromisoformat(bln + "-01"))
+    akhir = min(label.hari_ini(), (pd.Period(bln, freq="M").end_time.date()))
+    hari = [(awal + timedelta(days=i)).isoformat() for i in range((akhir - awal).days + 1)]
+    orang = g.drop_duplicates("prn").sort_values(["bagian", "nama"])
+    pv = g.pivot_table(index="prn", columns="tgl", values="bagus", aggfunc="sum")
+    baris, prns = [], []
+    for r in orang.itertuples():
+        row = {"NAMA": r.nama}
+        for t_ in hari:
+            v = pv.at[r.prn, t_] if (r.prn in pv.index and t_ in pv.columns) else None
+            row[t_[8:]] = None if v is None or pd.isna(v) or int(v) == 0 else int(v)
+        baris.append(row)
+        prns.append(r.prn)
+    df = pd.DataFrame(baris)
+
+    def _warna(d_):
+        o = pd.DataFrame("", index=d_.index, columns=d_.columns)
+        for i, p_ in enumerate(prns):
+            for t_ in hari:
+                s_ = pen.get((p_, t_))
+                if s_ and t_[8:] in o.columns and d_.iloc[i][t_[8:]] == d_.iloc[i][t_[8:]]:
+                    o.iloc[i, o.columns.get_loc(t_[8:])] = {"perlu": "background-color:#fde2e0;color:#b3261e;font-weight:800",
+                                                            "kurang": "background-color:#fde2e0;color:#b3261e;font-weight:800",
+                                                            "putus": "background-color:#e8f0fe;color:#0b3d91;font-weight:800"}[s_]
+        return o
+    n_cek = sum(1 for k_, v_ in pen.items() if v_ in ("perlu", "kurang") and k_[1][:7] == bln)
+    st.caption("Angka = total pcs bagus SAP (OP100) hari itu. **Klik angka** untuk melihat rincian type dan mengatur meja pemakaiannya. "
+               "Merah = mejanya perlu dicek (tidak pasti / stok meja kurang); biru = sudah diputuskan Foreman."
+               + (f" **{n_cek} perlu dicek.**" if n_cek else ""))
+    cfg = {"NAMA": st.column_config.TextColumn("NAMA", pinned=True, width="medium")}
+    cfg.update({t_[8:]: st.column_config.TextColumn(t_[8:], width=58, alignment="right") for t_ in hari})
+    ev = st.dataframe(df.style.apply(_warna, axis=None).format(lambda v: "" if pd.isna(v) else f"{int(v)}", subset=[t_[8:] for t_ in hari]), hide_index=True, width="stretch", height=min(60 + 36 * len(df), 520), column_config=cfg,
+                      on_select="rerun", selection_mode="single-cell", key=f"ps_mat_{st.session_state.get('ps_n', 0)}")
+    try:
+        cells = ev.selection.cells
+    except Exception:
+        cells = []
+    if cells:
+        ri, cn = cells[0]
+        if cn != "NAMA" and 0 <= ri < len(prns) and pd.notna(df.iloc[ri][cn]):
+            st.session_state["ps_sel"] = (prns[ri], f"{bln}-{cn}")
+            st.rerun(scope="fragment")
+        elif cn != "NAMA":
+            st.caption("Tidak ada pemakaian pada sel itu.")
 
 
 def _kartu_lapor(n, oleh):
@@ -1600,6 +1755,10 @@ def dlg_notif_stok():
     if st.session_state.get("pf_toast"):
         st.toast(st.session_state.pop("pf_toast"), icon="✅")
     oleh = akses.pelaku()
+    _matriks_sap(oleh)
+    if st.session_state.get("ps_sel"):
+        return
+    st.markdown("---")
     lapor = _lapor_hitung()
     if lapor:
         st.markdown(f"**LAPORAN KARYAWAN ({len(lapor)})**")
@@ -1607,21 +1766,7 @@ def dlg_notif_stok():
         for n in lapor[:25]:
             _kartu_lapor(n, oleh)
     pak = _pakai_hitung()
-    semua_ = sorted({lk_ for (lk_, _b) in stok.saldo()[0] if not stok.adalah_foreman(lk_) and stok.dept_lokasi(lk_) == "QC"}) if pak or stok.pakai_auto() else []
-    if pak:
-        st.markdown(f"**MEJA PEMAKAIAN SAP ({len(pak)})**")
-        st.caption("Operator ini mengerjakan type tersebut di SAP tetapi tidak input alamat meja. Sistem memilih meja dari stok label; tentukan meja yang benar. "
-                   "Bila stok meja pilihan tidak cukup, muncul peringatan agar stok di meja itu diperiksa.")
-        for a in pak[:25]:
-            _kartu_pakai(a, oleh, semua_)
-        st.markdown("---")
     daftar = _notif_hitung()
-    sem = [a for a in stok.pakai_auto() if a not in pak][:30]
-    if sem:
-        with st.expander(f"Ubah meja pemakaian SAP lainnya ({len(sem)} terbaru)"):
-            st.caption("Daftar pemakaian yang mejanya ditentukan sistem secara otomatis (stok cukup, tidak perlu dicek). Ubah bila ada yang keliru.")
-            for a in sem:
-                _kartu_pakai(a, oleh, semua_, lengkap=True)
     if not daftar:
         if not lapor and not pak:
             st.success("Tidak ada notifikasi stok yang perlu ditinjau. ✅")
@@ -1675,7 +1820,7 @@ def _hub():
             "check": ("CHECK LABEL", "Label keluar ke karyawan per meja, cek stok meja", "check", dlg_check_label, "Fungsi", "Per meja"),
             "opname": ("STOK OPNAME LABEL", "Hitung fisik label per lokasi, pabrik, dan meja", "calc", dlg_opname, "Status", ket_op),
             "selisih": ("SELISIH STOK OPNAME", "Bandingkan stok sistem dengan hitungan fisik, lalu ADJUST", "bars", dlg_selisih, "Status", ket_op),
-            "notif": ("NOTIFIKASI STOK", "Stok minus dan laporan karyawan: setujui, cek meja, koreksi", "bell", dlg_notif_stok, "Notifikasi", ket_nt),
+            "notif": ("NOTIFIKASI STOK", "Pemakaian SAP per karyawan, stok minus, laporan karyawan", "bell", dlg_notif_stok, "Notifikasi", ket_nt),
             "perbaikan": ("PERBAIKAN DATA", "Pindah stok antar meja, koreksi label diterima, koreksi stok opname", "wrench", dlg_perbaikan, "Fungsi", "Koreksi"),
             "operator": ("DAFTAR OPERATOR", "Daftarkan operator untuk Input Label Afkir", "user", dlg_operator, "Fungsi", "Akun operator")}
     daftar = [{"id": k, "label": v[0], "sub": v[1], "icon": v[2], "status_label": v[4], "status": v[5], "disabled": False}

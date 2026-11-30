@@ -301,3 +301,9 @@ Jadwal Kerja (upload QC/SK + Setting Manual), Absensi, Lembur, tampilan admin ba
 - Jendela STOK LABEL MEJA (halaman Laporan > Stok) kini punya bagian **KOREKSI PEMINDAHAN LABEL**: semua pemindahan pada tanggal itu yang melibatkan meja (asal atau tujuan) bisa diubah jumlahnya (Simpan) atau dihapus (🗑 > YA, HAPUS). Tabel di atasnya langsung berubah, dan muncul ringkasan stok sebelum -> sesudah. Tercatat di riwayat (`ubah pemindahan` / `hapus pemindahan`). Halaman ini sudah khusus Admin/Foreman.
 - `stok.pindah_ubah(id, jumlah, oleh)`; menambah jumlah ditolak bila melebihi stok meja asal.
 - Cakupan tahap 1: hanya pemindahan (label_pindah). Penerimaan label & jenis baris lain menyusul.
+
+## Tahap 11o
+- Jendela NOTIFIKASI STOK sekarang dibuka dengan **PEMAKAIAN SAP PER KARYAWAN**: matriks karyawan x tanggal berisi total pcs bagus SAP (OP100). Merah = meja perlu dicek, biru = sudah diputuskan Foreman. Klik angka -> rincian per type (type, warna, pabrik, forming, operation, pcs bagus) + **meja pemakaian** (terisi otomatis dari input karyawan / tebakan sistem), **stok awal** dan **stok akhir** meja.
+- Meja bisa diganti, dan bisa **dipecah** (karyawan pindah meja dengan type yang sama): mis. 90 pcs = 40 di Meja 4 + 50 di Meja 5. Baris terakhir otomatis = sisanya. Pasangan label (SNI, CE7) ikut dipotong dari meja yang sama. Tombol "Kembalikan ke otomatis" menghapus keputusan.
+- Data: `label_pakaimeja` kini punya kolom `jumlah` (kunci: tgl, prn, label, pabrik, meja). Kosong = seluruh pemakaian. Sheet lama otomatis ditambah kolom `jumlah` saat simpan pertama.
+- `stok.pakai_bagi / pakai_hapus / pakai_matriks / pakai_rinci`; kartu lama "MEJA PEMAKAIAN SAP" dihapus. Stok minus dan laporan karyawan tetap di jendela yang sama (di bawah matriks).

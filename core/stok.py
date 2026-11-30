@@ -17,7 +17,7 @@ from datetime import date, datetime, timedelta
 
 import pandas as pd
 
-from core import data, label, laporan
+from core import data, label, laporan, logic
 
 MULAI = os.environ.get("QC_MULAI_STOK", "2026-11-20")  # lembar stok baru: dihitung dari tanggal ini (stok awal = hasil opname/ADJUST akhir shift B); kejadian sebelum tanggal ini diabaikan. Ubah ke 2026-11-01 bila data 1-20 Nov sudah dirapikan.
 FOREMAN = "FOREMAN"        # stok Foreman QC (Pabrik 1 dan Pabrik 2)
@@ -1077,11 +1077,24 @@ def _ledger(sampai, abaikan=None):
             ev.append((r.tgl, u2, "tambah", ke, r.label, bawa, ("PM_MASUK", r.nama, f"dibawa dari {lok_nama(dari)}")))
     # Pemakaian SAP (pcs bagus + afkir proses) per (operator, hari, type): meja ditentukan berurutan —
     # 1) keputusan foreman/admin (label_pakaimeja), 2) alamat operator hari itu (input label / pindah meja), 3) otomatis lewat stok meja (_tentukan_meja).
-    putus = {}
+    putus = {}  # (prn, tgl, label) -> [(lokasi, jumlah pcs bagus | None = semua)]
     pk = data.baca("label_pakaimeja")
     if len(pk):
         for r in pk.sort_values("waktu").itertuples():
-            putus[(str(r.prn), r.tgl, r.label)] = lok(r.pabrik, str(r.meja))
+            n_ = _int(getattr(r, "jumlah", 0))
+            putus.setdefault((str(r.prn), r.tgl, r.label), []).append((lok(r.pabrik, str(r.meja)), n_ if n_ > 0 else None))
+        bg_pem = {(str(r.prn), r.tgl, r.label): _int(r.bagus) for r in pem.itertuples()}
+        for (p_, t_, l_), dec in list(putus.items()):  # pasangan label (SNI, CE7) ikut dipotong dari meja yang sama dengan label induknya
+            for q_ in laporan.pasangan(l_)[1:]:
+                for lk_, n_ in dec:
+                    putus.setdefault(("~" + p_, t_, q_), []).append((lk_, n_ if n_ is not None else bg_pem.get((p_, t_, l_), 0)))
+        for (p_, t_, l_), dec in [(k_, v_) for k_, v_ in putus.items() if k_[0].startswith("~")]:
+            del putus[(p_, t_, l_)]
+            gab = {}
+            for lk_, n_ in dec:
+                gab[lk_] = gab.get(lk_, 0) + n_
+            lama_ = putus.get((p_[1:], t_, l_), [])
+            putus[(p_[1:], t_, l_)] = lama_ + [(lk_, n_) for lk_, n_ in gab.items()]
     sudah_input = {(r.prn, r.tgl, r.type) for r in a.itertuples()} if len(a) else set()
     antri = {}
     for r in pem.itertuples():
@@ -1092,23 +1105,39 @@ def _ledger(sampai, abaikan=None):
         if pr <= 0 and bagus <= 0:
             continue
         pr, bagus = max(pr, 0), max(bagus, 0)
-        lk = putus.get((str(r.prn), r.tgl, r.label))
-        tetap = bool(lk)
-        lk = lk or peta.get((r.prn, r.tgl))
         bc, pc = min(bagus, _int(getattr(r, "bagus_c", 0))), min(pr, _int(getattr(r, "proses_c", 0)))
-        if lk and not tetap:
-            for urut, pr_, bg_ in ((2, pr - pc, bagus - bc), (SORE, pc, bc)):
-                if pr_:
-                    ev.append((r.tgl, urut, "tambah", lk, r.label, -pr_, ("AFKIR", r.nama, "afkir proses dari SAP (belum ada input afkir foreman)", r.prn)))
-                if bg_:
-                    ev.append((r.tgl, urut, "tambah", lk, r.label, -int(bg_), ("SAP", r.nama, "pcs bagus SAP", r.prn)))
-            continue
-        k = (r.prn, r.tgl, r.label)
-        q = antri.setdefault(k, {"tgl": r.tgl, "prn": r.prn, "nama": r.nama, "label": r.label, "bagus": 0, "proses": 0, "bagus_c": 0, "proses_c": 0, "tetap": lk if tetap else None})
-        q["bagus"] += bagus
-        q["proses"] += pr
-        q["bagus_c"] += bc
-        q["proses_c"] += pc
+        dec = putus.get((str(r.prn), r.tgl, r.label))
+        if dec:  # keputusan foreman / admin: boleh dipecah ke beberapa meja (jumlah pcs bagus per meja)
+            sisa_b, parts = bagus, []
+            for lk_, n_ in dec:
+                ambil = sisa_b if n_ is None else min(n_, sisa_b)
+                if ambil > 0:
+                    parts.append([lk_, ambil, 0])
+                    sisa_b -= ambil
+            sisa_c = bc
+            for pt in reversed(parts):  # pemakaian sore dialokasikan ke meja paling akhir dulu
+                pt[2] = min(pt[1], sisa_c)
+                sisa_c -= pt[2]
+            bagian = [(pt[0], True, pt[1], pt[2], pr if i == 0 else 0, pc if i == 0 else 0) for i, pt in enumerate(parts)]
+            if sisa_b > 0 or not parts:
+                bagian.append((None, False, sisa_b, max(sisa_c, 0) if parts else bc, 0 if parts else pr, 0 if parts else pc))
+        else:
+            bagian = [(None, False, bagus, bc, pr, pc)]
+        for lk, tetap, bagus_, bc_, pr_, pc_ in bagian:
+            lk = lk or peta.get((r.prn, r.tgl))
+            if lk and not tetap:
+                for urut, prx, bgx in ((2, pr_ - pc_, bagus_ - bc_), (SORE, pc_, bc_)):
+                    if prx:
+                        ev.append((r.tgl, urut, "tambah", lk, r.label, -prx, ("AFKIR", r.nama, "afkir proses dari SAP (belum ada input afkir foreman)", r.prn)))
+                    if bgx:
+                        ev.append((r.tgl, urut, "tambah", lk, r.label, -int(bgx), ("SAP", r.nama, "pcs bagus SAP", r.prn)))
+                continue
+            k = (r.prn, r.tgl, r.label, lk if tetap else None)
+            q = antri.setdefault(k, {"tgl": r.tgl, "prn": r.prn, "nama": r.nama, "label": r.label, "bagus": 0, "proses": 0, "bagus_c": 0, "proses_c": 0, "tetap": lk if tetap else None})
+            q["bagus"] += bagus_
+            q["proses"] += pr_
+            q["bagus_c"] += bc_
+            q["proses_c"] += pc_
     ev = [e for e in ev if e[0] >= MULAI]  # catatan uji sebelum tanggal mulai tidak ikut dihitung
     ev, tanpa, auto = _tentukan_meja(ev, list(antri.values()), idx, adj_)
     tanpa = pd.DataFrame(tanpa, columns=["tgl", "prn", "nama", "label", "n"])
@@ -1184,7 +1213,7 @@ def _tentukan_meja(ev, antri, idx, adj_=None):
                             _terap(sal, "tambah", lk, lb, -v_)
                         else:
                             sore_.append(e_)
-            auto.append({"id": f"{tgl}|{q['prn']}|{lb}", "tgl": tgl, "prn": q["prn"], "nama": q["nama"], "label": lb, "n": int(tot), "lokasi": lk,
+            auto.append({"id": f"{tgl}|{q['prn']}|{lb}" + (f"|{q['tetap']}" if q["tetap"] else ""), "tgl": tgl, "prn": q["prn"], "nama": q["nama"], "label": lb, "n": int(tot), "lokasi": lk,
                          "status": "putus" if q["tetap"] else "otomatis", "perlu": perlu and not q["tetap"], "kurang": False,
                          "sisa": 0, "alasan": alasan,
                          "kandidat": sorted(((l_, int(v)) for l_, v in kand.items()), key=lambda x: -x[1])})
@@ -1222,18 +1251,126 @@ def pakai_buka(sampai=None):
     return [a for a in pakai_auto(sampai) if a["perlu"] or (a["status"] == "putus" and a["kurang"])]
 
 
-def pakai_putus(tgl, prn, label_, lokasi, oleh):
-    """Foreman / admin menetapkan meja pemakaian SAP untuk (operator, hari, type). Return galat (str) atau None."""
-    if not lokasi or "|" not in lokasi:
+_KOL_PAKAI = ["tgl", "prn", "label", "pabrik", "meja", "jumlah", "oleh", "waktu"]
+
+
+def pakai_bagi(tgl, prn, label_, segmen, oleh):
+    """Foreman / admin menetapkan meja pemakaian SAP untuk (operator, hari, type). segmen = [(lokasi, jumlah pcs bagus | None = semua)];
+    beberapa segmen = operator pindah meja dengan type yang sama (pecahan). Keputusan lama untuk (operator, hari, type) diganti. Return galat (str) atau None."""
+    seg = {}
+    for lokasi, n in segmen:
+        if not lokasi or "|" not in lokasi:
+            return "Pilih meja untuk setiap baris."
+        if n is not None and _int(n) <= 0:
+            return "Jumlah tiap meja harus lebih dari 0 (hapus barisnya bila tidak dipakai)."
+        seg[lokasi] = None if (n is None or seg.get(lokasi, 0) is None) else seg.get(lokasi, 0) + _int(n)
+    if not seg:
         return "Pilih meja."
-    pabrik, meja = _lok_pisah(lokasi)
-    d = pd.DataFrame([{"tgl": tgl, "prn": str(prn), "label": label_, "pabrik": pabrik, "meja": str(meja), "oleh": oleh, "waktu": _waktu()}],
-                     columns=["tgl", "prn", "label", "pabrik", "meja", "oleh", "waktu"])
-    data.upsert("label_pakaimeja", d, ["tgl", "prn", "label"])
-    catat_riwayat("tetapkan meja pemakaian SAP", f"{tgl}|{prn}|{label_}", "", lok_nama(lokasi), oleh, tgl)
+    if len(seg) > 1 and any(v is None for v in seg.values()):
+        return "Jumlah tiap meja wajib diisi bila memakai lebih dari satu meja."
+    lama = data.baca("label_pakaimeja")
+    kunci = ["tgl", "prn", "label", "pabrik", "meja"]
+    hapus = lama[(lama["tgl"] == tgl) & (lama["prn"].astype(str) == str(prn)) & (lama["label"] == label_)][kunci] if len(lama) else None
+    waktu = _waktu()
+    baris = []
+    for lokasi, n in seg.items():
+        pabrik, meja = _lok_pisah(lokasi)
+        baris.append({"tgl": tgl, "prn": str(prn), "label": label_, "pabrik": pabrik, "meja": str(meja), "jumlah": "" if n is None else str(n), "oleh": oleh, "waktu": waktu})
+    data.upsert("label_pakaimeja", pd.DataFrame(baris, columns=_KOL_PAKAI), kunci, hapus=hapus)
+    ket = " + ".join(f"{lok_nama(l_)}" + ("" if n is None else f" {n}") for l_, n in seg.items())
+    catat_riwayat("tetapkan meja pemakaian SAP", f"{tgl}|{prn}|{label_}", "", ket, oleh, tgl)
     data.catat_update("STOK LABEL")
     _bersih()
     return None
+
+
+def pakai_putus(tgl, prn, label_, lokasi, oleh):
+    """Satu meja untuk seluruh pemakaian (operator, hari, type)."""
+    return pakai_bagi(tgl, prn, label_, [(lokasi, None)], oleh)
+
+
+def pakai_hapus(tgl, prn, label_, oleh):
+    """Kembalikan ke otomatis: hapus keputusan meja untuk (operator, hari, type)."""
+    lama = data.baca("label_pakaimeja")
+    if lama.empty:
+        return
+    kunci = ["tgl", "prn", "label", "pabrik", "meja"]
+    x = lama[(lama["tgl"] == tgl) & (lama["prn"].astype(str) == str(prn)) & (lama["label"] == label_)]
+    if x.empty:
+        return
+    data.upsert("label_pakaimeja", pd.DataFrame(columns=list(lama.columns)), kunci, hapus=x[kunci])
+    catat_riwayat("hapus keputusan meja pemakaian SAP", f"{tgl}|{prn}|{label_}", "", "otomatis", oleh, tgl)
+    data.catat_update("STOK LABEL")
+    _bersih()
+
+
+def pakai_matriks(bulan):
+    """Pcs bagus SAP (OP100) per karyawan x tanggal untuk satu bulan (mulai MULAI) + penanda sel: {(prn, tgl): 'perlu' | 'kurang' | 'putus'}.
+    Return (DataFrame[prn, nama, bagian, tgl, bagus], penanda)."""
+    b = laporan.pcs_bagus(bulan, True)
+    if b.empty:
+        return pd.DataFrame(columns=["prn", "nama", "bagian", "tgl", "bagus"]), {}
+    b = b[b["tgl"] >= MULAI]
+    g = b.groupby(["prn", "nama", "bagian", "tgl"], as_index=False)["bagus"].sum()
+    g["prn"] = g["prn"].astype(str)
+    g["bagus"] = g["bagus"].astype(int)
+    pen = {}
+    urut = {"perlu": 3, "kurang": 2, "putus": 1}
+    for a in pakai_auto():
+        s_ = "perlu" if a["perlu"] else ("kurang" if a["status"] == "putus" and a["kurang"] else ("putus" if a["status"] == "putus" else ""))
+        k = (str(a["prn"]), a["tgl"])
+        if s_ and urut[s_] > urut.get(pen.get(k, ""), 0):
+            pen[k] = s_
+    return g, pen
+
+
+def pakai_rinci(prn, tgl):
+    """Rincian pemakaian SAP (OP100) satu karyawan pada satu hari, per type label: [dict(label, tipe, warna, pabrik, forming, op, bagus, pm, segmen, sumber)].
+    segmen = [(lokasi, pcs bagus)] meja yang sekarang dipotong (keputusan foreman, alamat input karyawan, atau otomatis sistem);
+    pm = [(lokasi, pcs bagus)] yang sudah dicatat karyawan lewat Pindah Meja (tidak diubah di sini); bagus = total pcs bagus SAP type itu."""
+    prn = str(prn)
+    h = logic.hasil_bulan(tgl[:7])
+    if h.empty or "prn" not in h.columns:
+        return []
+    h = h[(h["prn"].astype(str) == prn) & (h["tgl"] == tgl) & (h["op"].astype(str).str.strip() == "100")]
+    if h.empty:
+        return []
+    tabel = label.jenis_tabel()
+    grup = {}
+    for r in h.to_dict("records"):
+        lb, _ada = label.label_untuk_sap(r.get("type", ""), r.get("SAP | Warna", ""), tabel)
+        if not lb:
+            continue
+        g = grup.setdefault(lb, {"label": lb, "tipe": [], "warna": [], "pabrik": [], "forming": [], "op": "OP100", "bagus": 0})
+        for k_, c_ in (("tipe", "type"), ("warna", "SAP | Warna"), ("pabrik", "SAP | Kode Pabrik"), ("forming", "SAP | Jenis Forming")):
+            v_ = str(r.get(c_, "") or "").strip()
+            if v_ and v_ not in g[k_]:
+                g[k_].append(v_)
+        g["bagus"] += _int(pd.to_numeric(r.get("SAP | Total", 0), errors="coerce") or 0)
+    pm = defaultdict(list)
+    p = data.baca("label_pindahmeja")
+    if len(p):
+        for r in p[(p["prn"].astype(str) == prn) & (p["tgl"] == tgl)].itertuples():
+            if _int(r.bagus) > 0:
+                pm[r.label].append((lok(r.dari_pabrik, str(r.dari_meja)), _int(r.bagus)))
+    ev, _t = _ledger_c(tgl)
+    pakai = defaultdict(lambda: defaultdict(int))
+    for e in ev:
+        k_ = e[6]
+        if e[0] == tgl and k_ and k_[0] == "SAP" and len(k_) > 3 and str(k_[3]) == prn:
+            pakai[e[4]][e[3]] += -int(e[5])
+    pk = data.baca("label_pakaimeja")
+    putus = set()
+    if len(pk):
+        putus = set(pk[(pk["tgl"] == tgl) & (pk["prn"].astype(str) == prn)]["label"])
+    peta = _peta_meja()
+    out = []
+    for lb, g in grup.items():
+        seg = [(l_, n_) for l_, n_ in pakai.get(lb, {}).items() if n_]
+        sumber = "keputusan foreman" if lb in putus else ("input karyawan" if peta.get((prn, tgl)) and all(l_ == peta.get((prn, tgl)) for l_, _n in seg) else "otomatis sistem")
+        out.append({**g, "tipe": ", ".join(g["tipe"]), "warna": ", ".join(g["warna"]), "pabrik": ", ".join(g["pabrik"]), "forming": ", ".join(g["forming"]),
+                    "pm": pm.get(lb, []), "segmen": seg, "sumber": sumber, "putus": lb in putus})
+    return sorted(out, key=lambda x: x["label"])
 
 
 def _sapu_sk(ev):
