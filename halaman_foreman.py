@@ -1626,6 +1626,7 @@ def _matriks_sap(oleh):
     c = st.columns([1.3, 2], vertical_alignment="bottom")
     bln = c[0].selectbox("Bulan", opsi, index=len(opsi) - 1, key="ps_bln")
     g, pen = stok.pakai_matriks(bln)
+    pm_ = stok.pindahmeja_set(bln)
     if g.empty:
         st.info("Belum ada pemakaian SAP pada bulan ini.")
         return
@@ -1643,7 +1644,7 @@ def _matriks_sap(oleh):
         row = {"NAMA": r.nama}
         for t_ in hari:
             v = pv.at[r.prn, t_] if (r.prn in pv.index and t_ in pv.columns) else None
-            row[t_[8:]] = None if v is None or pd.isna(v) or int(v) == 0 else int(v)
+            row[t_[8:]] = "" if v is None or pd.isna(v) or int(v) == 0 else f"{int(v)}" + (" ⇄" if (r.prn, t_) in pm_ else "")
         baris.append(row)
         prns.append(r.prn)
     df = pd.DataFrame(baris)
@@ -1653,18 +1654,18 @@ def _matriks_sap(oleh):
         for i, p_ in enumerate(prns):
             for t_ in hari:
                 s_ = pen.get((p_, t_))
-                if s_ and t_[8:] in o.columns and d_.iloc[i][t_[8:]] == d_.iloc[i][t_[8:]]:
+                if s_ and t_[8:] in o.columns and d_.iloc[i][t_[8:]]:
                     o.iloc[i, o.columns.get_loc(t_[8:])] = {"perlu": "background-color:#fde2e0;color:#b3261e;font-weight:800",
                                                             "kurang": "background-color:#fde2e0;color:#b3261e;font-weight:800",
                                                             "putus": "background-color:#e8f0fe;color:#0b3d91;font-weight:800"}[s_]
         return o
     n_cek = sum(1 for k_, v_ in pen.items() if v_ in ("perlu", "kurang") and k_[1][:7] == bln)
     st.caption("Angka = total pcs bagus SAP (OP100) hari itu. **Klik angka** untuk melihat rincian type dan mengatur meja pemakaiannya. "
-               "Merah = mejanya perlu dicek (tidak pasti / stok meja kurang); biru = sudah diputuskan Foreman."
+               "Merah = mejanya perlu dicek (tidak pasti / stok meja kurang); biru = sudah diputuskan Foreman; ⇄ = karyawan sudah mencatat Pindah Meja sendiri."
                + (f" **{n_cek} perlu dicek.**" if n_cek else ""))
     cfg = {"NAMA": st.column_config.TextColumn("NAMA", pinned=True, width="medium")}
     cfg.update({t_[8:]: st.column_config.TextColumn(t_[8:], width=58, alignment="right") for t_ in hari})
-    ev = st.dataframe(df.style.apply(_warna, axis=None).format(lambda v: "" if pd.isna(v) else f"{int(v)}", subset=[t_[8:] for t_ in hari]), hide_index=True, width="stretch", height=min(60 + 36 * len(df), 520), column_config=cfg,
+    ev = st.dataframe(df.style.apply(_warna, axis=None), hide_index=True, width="stretch", height=min(60 + 36 * len(df), 520), column_config=cfg,
                       on_select="rerun", selection_mode="single-cell", key=f"ps_mat_{st.session_state.get('ps_n', 0)}")
     try:
         cells = ev.selection.cells
@@ -1672,7 +1673,7 @@ def _matriks_sap(oleh):
         cells = []
     if cells:
         ri, cn = cells[0]
-        if cn != "NAMA" and 0 <= ri < len(prns) and pd.notna(df.iloc[ri][cn]):
+        if cn != "NAMA" and 0 <= ri < len(prns) and df.iloc[ri][cn]:
             st.session_state["ps_sel"] = (prns[ri], f"{bln}-{cn}")
             st.rerun(scope="fragment")
         elif cn != "NAMA":

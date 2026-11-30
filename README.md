@@ -307,3 +307,16 @@ Jadwal Kerja (upload QC/SK + Setting Manual), Absensi, Lembur, tampilan admin ba
 - Meja bisa diganti, dan bisa **dipecah** (karyawan pindah meja dengan type yang sama): mis. 90 pcs = 40 di Meja 4 + 50 di Meja 5. Baris terakhir otomatis = sisanya. Pasangan label (SNI, CE7) ikut dipotong dari meja yang sama. Tombol "Kembalikan ke otomatis" menghapus keputusan.
 - Data: `label_pakaimeja` kini punya kolom `jumlah` (kunci: tgl, prn, label, pabrik, meja). Kosong = seluruh pemakaian. Sheet lama otomatis ditambah kolom `jumlah` saat simpan pertama.
 - `stok.pakai_bagi / pakai_hapus / pakai_matriks / pakai_rinci`; kartu lama "MEJA PEMAKAIAN SAP" dihapus. Stok minus dan laporan karyawan tetap di jendela yang sama (di bawah matriks).
+
+## Tahap 11p
+- Halaman utama > INPUT LABEL: bila karyawan hari itu sudah memakai meja lain (input label / afkir) dan belum mencatat Pindah Meja dari meja itu, muncul pengingat "Pindah meja? Isi tab PINDAH MEJA" (tidak memblokir).
+- Matriks PEMAKAIAN SAP PER KARYAWAN: angka bertanda ⇄ = karyawan sudah mencatat Pindah Meja sendiri.
+- `stok.meja_lain_belum_pindah`, `stok.pindahmeja_set`.
+
+## Tahap 11q
+- Laporan % AFKIR LABEL: pilihan Bagian kini QC / QC SK / **Gabungan**, plus baris total afkir (kotor, lengket, garis, proses) yang bisa dicocokkan dengan halaman AFKIR LABEL (pilihan Gabungan = QC + QC SK).
+
+## Tahap 11r
+- AFKIR LABEL: pilihan baru **Type label / Karyawan** (kolom pertama). Mode Karyawan: nama x tanggal berisi pcs afkir (Label Kotor / Lengket / Garis / Proses / Total), pilihan Pabrik tetap. Urutan: QC dulu lalu SK; di tiap bagian dikelompokkan menurut type yang paling banyak diperiksa (pcs bagus SAP, tanpa SNI; type tidak ditampilkan). Subtotal per bagian pada Gabungan. Klik angka -> rincian per type. Tanpa warna.
+- Unduh Excel AFKIR LABEL kini sama dengan tampilan layar (kosong bila 0).
+- % AFKIR LABEL: tombol baru "Tampilan tabel ini (sama dengan layar)" (nama x tanggal, RATA RATA, persen berwarna hijau/merah). Tombol unduh CSV bawaan tabel disembunyikan di kedua halaman.

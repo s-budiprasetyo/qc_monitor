@@ -344,6 +344,10 @@ def form_terima(prn, nama, tgl, oleh, adm=False, kp="lt"):
         st.caption("Pilih pabrik dan nomor meja dulu — tanpa alamat meja, stok tidak bisa dipetakan.")
         _daftar_terima(prn, tgl, oleh, adm, kp)
         return
+    lain_ = stok.meja_lain_belum_pindah(prn, tgl, pabrik, meja)
+    if lain_:
+        st.warning("Hari ini kamu sudah memakai " + ", ".join(stok.lok_nama(l_) for l_ in lain_) + ". Pindah meja? Isi tab **PINDAH MEJA** (sisa label di meja lama) "
+                   "supaya stok meja lama dan meja ini benar. Abaikan bila bukan pindah meja.")
     st.markdown("<div class='ls-lbl'>LABEL DITERIMA DARI</div>", unsafe_allow_html=True)
     sumber = st.segmented_control("Label diterima dari", ["Foreman", "Meja lain"], default="Foreman", key=f"{kp}_sumber", label_visibility="collapsed") or "Foreman"
     sudah = stok.meja_terima_daftar(prn, tgl)

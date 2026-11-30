@@ -38,6 +38,7 @@ table.rin td.m{background:#fde2e2;color:#c00000;font-weight:800}
 .cat{background:#f4f8ff;border-left:4px solid #2a8fe8;border-radius:8px;padding:8px 12px;font-size:13px;color:#33507a;margin:.4rem 0}
 @media (max-width:700px){.kpi{grid-template-columns:1fr}.lp-judul{font-size:1.5rem}}
 div#portal{display:none!important}
+[data-testid="stElementToolbar"] button[aria-label*="Download"],[data-testid="stElementToolbar"] button[aria-label*="download"]{display:none!important}
 </style>
 """, unsafe_allow_html=True)
 
@@ -135,10 +136,11 @@ if not ada:
     st.stop()
 a, b = st.columns([1.3, 1.5], vertical_alignment="bottom")
 bulan = a.selectbox("Bulan", ada, format_func=_bln, key="lp_bulan")
-bagian = b.segmented_control("Bagian", ["QC", "QC SK"], default="QC", key="lp_bagian") or "QC"
+bagian = b.segmented_control("Bagian", ["QC", "QC SK", "Gabungan"], default="QC", key="lp_bagian") or "QC"
 with st.spinner("Menghitung…"):
     df = _muat(bulan, data.versi())
-df = df[df["bagian"] == bagian]
+if bagian != "Gabungan":
+    df = df[df["bagian"] == bagian]
 if df.empty:
     st.info(f"Belum ada input label afkir {bagian} untuk {_bln(bulan)}.")
     st.stop()
@@ -156,6 +158,10 @@ st.markdown(f"<div class='kpi'><div class='k'><small>% AFKIR LABEL {bagian}</sma
             f"<div class='k'><small>HARI TERTINGGI</small><b>{_p(hari.loc[ht, 'pct']) if ht else '-'}</b><span>{(ht[8:] + ' ' + NAMA_BULAN[int(bulan[5:])]) if ht else '-'}</span></div>"
             f"<div class='k'><small>LABEL PALING BANYAK AFKIR</small><b>{html.escape(str(lab.index[0])) if len(lab) else '-'}</b><span>{_n(lab.iloc[0]) if len(lab) else 0} label afkir</span></div></div>",
             unsafe_allow_html=True)
+
+st.caption(f"Total afkir {bagian}: kotor {_n(df['kotor'].sum())} · lengket {_n(df['lengket'].sum())} · garis {_n(df['garis'].sum())} · proses {_n(df['proses'].sum())} pcs"
+           + (" — sama dengan halaman AFKIR LABEL pilihan Gabungan (QC + QC SK)." if bagian == "Gabungan" else
+              " — halaman AFKIR LABEL pilihan Gabungan = QC + QC SK, jadi angkanya lebih besar dari bagian ini saja."))
 
 # matriks operator x tanggal
 th, bl = int(bulan[:4]), int(bulan[5:])
@@ -202,8 +208,47 @@ elif st.session_state.get("lp_dibuka") != tuple(sel[0]):
     elif pd.notna(nilai.loc[nama, kol]):
         dlg_hari(df, prn, nama, f"{bulan}-{int(kol):02d}")
 
+def _excel_tampilan():
+    """Excel sama dengan tabel di layar: nama x tanggal (hanya tanggal yang ada data) + RATA RATA, persen berwarna hijau / merah."""
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Font, PatternFill
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "% afkir label"
+    ws.append(["NAMA"] + list(nilai.columns))
+    for nm in nilai.index:
+        ws.append([nm] + [None if pd.isna(v) else float(v) for v in nilai.loc[nm]])
+    hij, mer, biru = PatternFill("solid", fgColor="DFF3E6"), PatternFill("solid", fgColor="FDE2E2"), PatternFill("solid", fgColor="1A5FC8")
+    for c in ws[1]:
+        c.font, c.fill, c.alignment = Font(bold=True, color="FFFFFF", name="Arial"), biru, Alignment(horizontal="center")
+    for i, nm in enumerate(nilai.index, start=2):
+        ws.cell(i, 1).font = Font(bold=True, name="Arial")
+        for j, kol_ in enumerate(nilai.columns, start=2):
+            c = ws.cell(i, j)
+            if c.value is None:
+                continue
+            c.number_format = "0.00%"
+            c.alignment = Alignment(horizontal="right")
+            m_ = bool(merah.loc[nm, kol_])
+            c.fill = mer if m_ else hij
+            c.font = Font(bold=True, name="Arial", color="B3261E" if m_ else "14532D")
+    ws.column_dimensions["A"].width = 32
+    for j in range(2, len(nilai.columns) + 2):
+        ws.column_dimensions[ws.cell(1, j).column_letter].width = 9 if j <= len(nilai.columns) else 11
+    ws.freeze_panes = "B2"
+    ws.append([])
+    ws.append([f"% label afkir (kotor ÷ pcs bagus SAP) · {bagian} · {_bln(bulan)} · hijau ≤ 0,5%, merah > 0,5%, kosong = tidak ada pcs bagus SAP"])
+    import io as _io
+    buf = _io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
 # unduh
 with st.popover("⬇ Unduh Excel"):
+    st.download_button("Tampilan tabel ini (sama dengan layar)", _excel_tampilan(),
+                       file_name=f"persen_afkir_label_{bagian.replace(' ', '')}_{bulan}.xlsx", key="dl_t",
+                       mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", width="stretch")
     st.download_button("Bulanan (ringkasan + per hari)", laporan.excel_bulanan(df, f"{bagian} · {_bln(bulan)}"),
                        file_name=f"label_afkir_{bagian.replace(' ', '')}_{bulan}.xlsx", key="dl_b",
                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", width="stretch")

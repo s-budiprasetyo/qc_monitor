@@ -1324,6 +1324,32 @@ def pakai_matriks(bulan):
     return g, pen
 
 
+def pindahmeja_set(bulan):
+    """{(prn, tgl)} karyawan yang mencatat Pindah Meja sendiri (ada pemakaian / label dibawa) pada bulan itu."""
+    p = pindahmeja_daftar(None, None)
+    if p.empty:
+        return set()
+    p = p[p["tgl"].astype(str).str[:7] == bulan]
+    return {(str(r.prn), r.tgl) for r in p.itertuples() if _int(r.bagus) > 0 or _int(r.bawa) > 0 or _int(r.sisa) > 0}
+
+
+def meja_lain_belum_pindah(prn, tgl, pabrik, meja):
+    """Meja lain yang sudah dipakai karyawan itu pada hari yang sama (input label / afkir) tetapi belum dicatat lewat Pindah Meja: [lokasi]."""
+    sekarang = lok(pabrik, str(meja))
+    pakai = []
+    for tb, kp, km in (("label_afkir", "pabrik", "meja"), ("label_meja", "pabrik", "meja")):
+        d = data.baca(tb)
+        if len(d):
+            d = d[(d["prn"].astype(str) == str(prn)) & (d["tgl"] == tgl)]
+            pakai += [lok(r[kp], str(r[km])) for r in d.to_dict("records") if r.get(kp) and r.get(km)]
+    sudah = set()
+    p = data.baca("label_pindahmeja")
+    if len(p):
+        p = p[(p["prn"].astype(str) == str(prn)) & (p["tgl"] == tgl)]
+        sudah = {lok(r["dari_pabrik"], str(r["dari_meja"])) for r in p.to_dict("records")}
+    return [l_ for l_ in dict.fromkeys(pakai) if l_ != sekarang and l_ not in sudah]
+
+
 def pakai_rinci(prn, tgl):
     """Rincian pemakaian SAP (OP100) satu karyawan pada satu hari, per type label: [dict(label, tipe, warna, pabrik, forming, op, bagus, pm, segmen, sumber)].
     segmen = [(lokasi, pcs bagus)] meja yang sekarang dipotong (keputusan foreman, alamat input karyawan, atau otomatis sistem);
