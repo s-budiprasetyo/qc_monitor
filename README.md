@@ -320,3 +320,4 @@ Jadwal Kerja (upload QC/SK + Setting Manual), Absensi, Lembur, tampilan admin ba
 - AFKIR LABEL: pilihan baru **Type label / Karyawan** (kolom pertama). Mode Karyawan: nama x tanggal berisi pcs afkir (Label Kotor / Lengket / Garis / Proses / Total), pilihan Pabrik tetap. Urutan: QC dulu lalu SK; di tiap bagian dikelompokkan menurut type yang paling banyak diperiksa (pcs bagus SAP, tanpa SNI; type tidak ditampilkan). Subtotal per bagian pada Gabungan. Klik angka -> rincian per type. Tanpa warna.
 - Unduh Excel AFKIR LABEL kini sama dengan tampilan layar (kosong bila 0).
 - % AFKIR LABEL: tombol baru "Tampilan tabel ini (sama dengan layar)" (nama x tanggal, RATA RATA, persen berwarna hijau/merah). Tombol unduh CSV bawaan tabel disembunyikan di kedua halaman.
+- Menu "Afkir Kotor (pcs)" diganti nama menjadi "Label Afkir (pcs)" (alamat halaman tetap /kotor).
