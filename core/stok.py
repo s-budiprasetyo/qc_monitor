@@ -366,6 +366,29 @@ def pindah_daftar(prn=None, tgl=None):
     return d.sort_values(["tgl", "waktu"], ascending=False).reset_index(drop=True)
 
 
+def pindah_ubah(id_, jumlah, oleh):
+    """Ubah jumlah satu pemindahan (stok asal harus cukup). Return galat (str) atau None; tercatat di riwayat."""
+    d = data.baca("label_pindah")
+    x = d[d["id"] == id_]
+    if x.empty:
+        return "Pemindahan tidak ditemukan (mungkin sudah dihapus)."
+    r = x.iloc[0].copy()
+    n = _int(jumlah)
+    if n <= 0:
+        return "Jumlah harus lebih dari 0 (untuk membatalkan gunakan Hapus)."
+    lama = _int(r["jumlah"])
+    if n > lama:
+        sisa = stok_meja(r["dari_pabrik"], r["dari_meja"], r["tgl"]).get(r["label"], 0)
+        if n - lama > sisa:
+            return f"Menambah {n - lama} pcs melebihi stok meja asal pada akhir hari itu ({sisa})."
+    r["jumlah"] = str(n)
+    data.upsert("label_pindah", pd.DataFrame([r], columns=list(d.columns)), ["id"])
+    catat_riwayat("ubah pemindahan", f"{r['tgl']}|{r['dari_pabrik']}|{r['dari_meja']}|{r['label']}", f"{lama}", f"{n}", oleh, r["tgl"])
+    data.catat_update("STOK LABEL")
+    _bersih()
+    return None
+
+
 def pindah_hapus(id_, oleh):
     d = data.baca("label_pindah")
     x = d[d["id"] == id_]

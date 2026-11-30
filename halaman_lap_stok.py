@@ -297,6 +297,51 @@ def _tab_harian():
 _KOSONG_KEYS = ("terima", "foreman", "meja_lain", "keluar", "pakai", "sap", "afkir", "kor")
 
 
+def _koreksi_pindah(pab, mj, tg, lk):
+    """Pemindahan label tanggal ini yang melibatkan meja (asal atau tujuan): ubah jumlah / hapus, hasilnya langsung terlihat di tabel di atas."""
+    d = stok.pindah_daftar(None, tg)
+    if d.empty:
+        return
+    mj = str(mj)
+    d = d[((d["dari_pabrik"] == pab) & (d["dari_meja"].astype(str) == mj)) | ((d["ke_pabrik"] == pab) & (d["ke_meja"].astype(str) == mj))]
+    if d.empty:
+        return
+    st.markdown("**KOREKSI PEMINDAHAN LABEL** (ubah jumlah atau hapus, tabel di atas langsung berubah)")
+    dm = st.session_state.pop("pm_dampak", None)
+    if dm is not None:
+        if dm:
+            baris = "".join(f"<tr><td>{html.escape(_lok_baca(l_))}</td><td>{html.escape(str(b_))}</td><td style='text-align:right'>{_f(a_)}</td>"
+                            f"<td style='text-align:right'><b>{_f(c_)}</b></td></tr>" for l_, b_, a_, c_ in dm[:30])
+            st.success("Koreksi tersimpan. Stok sekarang berubah (termasuk hari-hari sesudahnya):")
+            st.markdown("<table class='lb'><tr><th>Meja</th><th>Type</th><th>Sebelum</th><th>Sesudah</th></tr>" + baris + "</table>", unsafe_allow_html=True)
+        else:
+            st.success("Koreksi tersimpan, tidak ada saldo stok akhir yang berubah (kemungkinan ditahan opname ADJUST sesudahnya).")
+    oleh = akses.pelaku()
+    for r in d.itertuples():
+        asal = label.nama_meja(r.dari_pabrik, r.dari_meja)
+        tuju = "Foreman" if not r.ke_pabrik else label.nama_meja(r.ke_pabrik, r.ke_meja)
+        with st.container(border=True, key=f"kp_{r.id}"):
+            c = st.columns([3, 1.2, 1, 1], vertical_alignment="center")
+            c[0].markdown(f"**{r.label}** · {_f(r.jumlah)} pcs  \n{asal} → {tuju}")
+            c[0].caption(f"{str(r.waktu)[:5]} · oleh {r.oleh}")
+            n = c[1].number_input("Jumlah", min_value=1, value=int(r.jumlah), step=1, key=f"kp_n_{r.id}", label_visibility="collapsed")
+            if c[2].button("Simpan", key=f"kp_s_{r.id}", disabled=int(n) == int(r.jumlah), width="stretch"):
+                sbl = stok._ringkas_saldo()
+                g = stok.pindah_ubah(r.id, int(n), oleh)
+                if g:
+                    st.error(g)
+                else:
+                    st.session_state["pm_dampak"] = stok.selisih_saldo(sbl, stok._ringkas_saldo())
+                    st.rerun(scope="fragment")
+            with c[3].popover("🗑", width="stretch"):
+                st.warning(f"Hapus pemindahan {r.label} {_f(r.jumlah)} pcs ({asal} → {tuju})?")
+                if st.button("YA, HAPUS", type="primary", key=f"kp_h_{r.id}", width="stretch"):
+                    sbl = stok._ringkas_saldo()
+                    stok.pindah_hapus(r.id, oleh)
+                    st.session_state["pm_dampak"] = stok.selisih_saldo(sbl, stok._ringkas_saldo())
+                    st.rerun(scope="fragment")
+
+
 @st.dialog("STOK LABEL MEJA", width="large")
 def _dlg_meja(lk, tg0):
     if st.session_state.get("pm_dasar") != (lk, tg0):
@@ -411,6 +456,7 @@ def _dlg_meja(lk, tg0):
                      hide_index=True, width="stretch", height=min(62 + 36 * len(kl), 360),
                      column_config={"DIAMBIL": st.column_config.TextColumn("DIAMBIL", alignment="right", width="small"),
                                     "JAM": st.column_config.TextColumn("JAM", width="small"), "TYPE": st.column_config.TextColumn("TYPE", width="small")})
+    _koreksi_pindah(pab, mj, tg, lk)
     st.caption("STOK AKHIR (shift B) = stok awal + pergerakan pagi menurut sistem; HITUNG AKTUAL = hasil opname (ADJUST) akhir shift B, tampil hanya bila ada opname; SELISIH = aktual - sistem. "
                "Shift C (sore) dimulai dari hasil hitung aktual (atau stok akhir shift B bila tidak ada opname). DARI MEJA LAIN = label yang dipindah dari meja lain (asal meja dan jumlahnya). "
                "DIAMBIL = label keluar dari meja ini. SISA AKHIR HARI = STOK AWAL besok.")

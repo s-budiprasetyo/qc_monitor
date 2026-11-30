@@ -296,3 +296,8 @@ Jadwal Kerja (upload QC/SK + Setting Manual), Absensi, Lembur, tampilan admin ba
 - Kecepatan: `label.ket_label` memakai kamus (bukan filter pandas tiap panggilan) -> hitung buku stok ±5x lebih cepat; jumlah notifikasi (stok minus / laporan / pemakaian SAP) disimpan 20 detik dan dibuang saat ada simpan stok.
 - Perbaikan Data > Pindah: daftar "Riwayat pemindahan" kini menampilkan 30 hari terakhir (semua tanggal, tampil tanggalnya), bukan hanya tanggal form.
 - Banner "Tinjau" di bawah carousel dihapus (dobel dengan kartu NOTIFIKASI STOK).
+
+## Tahap 11n
+- Jendela STOK LABEL MEJA (halaman Laporan > Stok) kini punya bagian **KOREKSI PEMINDAHAN LABEL**: semua pemindahan pada tanggal itu yang melibatkan meja (asal atau tujuan) bisa diubah jumlahnya (Simpan) atau dihapus (🗑 > YA, HAPUS). Tabel di atasnya langsung berubah, dan muncul ringkasan stok sebelum -> sesudah. Tercatat di riwayat (`ubah pemindahan` / `hapus pemindahan`). Halaman ini sudah khusus Admin/Foreman.
+- `stok.pindah_ubah(id, jumlah, oleh)`; menambah jumlah ditolak bila melebihi stok meja asal.
+- Cakupan tahap 1: hanya pemindahan (label_pindah). Penerimaan label & jenis baris lain menyusul.
