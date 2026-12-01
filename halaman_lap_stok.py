@@ -378,7 +378,7 @@ def _dlg_meja(lk, tg0):
     def _baris(b_):
         return {"DARI FOREMAN": sv(b_["foreman"]), "DARI MEJA LAIN": _asal(b_) if b_["meja_lain"] else "–",
                 "PIC MENERIMA": ", ".join(b_["pic_pindah"]) or "–", "DIAMBIL": sv(b_["keluar"]), "PAKAI SAP": sv(b_["sap"]), "AFKIR": sv(b_["afkir"]),
-                "PIC MEMAKAI": ", ".join(b_["orang"]) or "–"}
+                "KOREKSI": sv(b_["kor"]), "PIC MEMAKAI": ", ".join(b_["orang"]) or "–"}
 
     def _jumlah(blok_list):
         t_ = {k_: sum(b_[k_] for b_ in blok_list) for k_ in _KOSONG_KEYS}
@@ -427,7 +427,7 @@ def _dlg_meja(lk, tg0):
         tot["HITUNG AKTUAL"] = _f(sum(r[lb]["aktual"] or 0 for lb in urut))
         tot["SELISIH"] = sv(sum((r[lb]["aktual"] - r[lb]["sistem_pagi"]) for lb in urut if r[lb]["aktual"] is not None))
     tot["PIC MEMAKAI"] = ", ".join(tp["orang"]) or "–"
-    kanan = ["STOK AWAL", "DIAMBIL", "PAKAI SAP", "AFKIR", "STOK AKHIR", "HITUNG AKTUAL", "SELISIH"]
+    kanan = ["STOK AWAL", "DIAMBIL", "PAKAI SAP", "AFKIR", "KOREKSI", "STOK AKHIR", "HITUNG AKTUAL", "SELISIH"]
     _tampil(pd.DataFrame(bp + [tot]), merah, kanan)
     # ---- SHIFT C (SORE): hanya bila ada pergerakan sore
     if ada_sore:
@@ -443,7 +443,7 @@ def _dlg_meja(lk, tg0):
         ts = _jumlah([r[lb]["s"] for lb in urut])
         tots = {"TYPE": "TOTAL", "STOK AWAL SORE": _f(sum(r[lb]["akhir_pagi"] for lb in urut)), **{k_: x_ for k_, x_ in _baris(ts).items() if k_ != "PIC MEMAKAI"},
                 "SISA AKHIR HARI": _f(sum(r[lb]["sisa"] for lb in urut)), "PIC MEMAKAI": ", ".join(ts["orang"]) or "–"}
-        _tampil(pd.DataFrame(bs + [tots]), merah2, ["STOK AWAL SORE", "DIAMBIL", "PAKAI SAP", "AFKIR", "SISA AKHIR HARI"])
+        _tampil(pd.DataFrame(bs + [tots]), merah2, ["STOK AWAL SORE", "DIAMBIL", "PAKAI SAP", "AFKIR", "KOREKSI", "SISA AKHIR HARI"])
     else:
         st.caption("Tidak ada pergerakan shift sore pada tanggal ini: STOK AKHIR shift B = sisa akhir hari" + (" (= hasil hitung aktual)." if ada_opname else "."))
     if minus:
@@ -457,9 +457,17 @@ def _dlg_meja(lk, tg0):
                      column_config={"DIAMBIL": st.column_config.TextColumn("DIAMBIL", alignment="right", width="small"),
                                     "JAM": st.column_config.TextColumn("JAM", width="small"), "TYPE": st.column_config.TextColumn("TYPE", width="small")})
     _koreksi_pindah(pab, mj, tg, lk)
+    with st.expander("Telusuri semua kejadian meja ini hari ini (urut waktu, saldo berjalan)"):
+        kj = stok.kejadian_meja(pab, mj, tg)
+        if kj:
+            st.dataframe(pd.DataFrame([{"SHIFT": x["shift"], "TYPE": x["label"], "GRUP": x["grup"], "KATEGORI": x["kategori"], "NAMA": x["nama"], "KETERANGAN": x["info"],
+                                        "JUMLAH": sv(x["jumlah"]), "SALDO": _f(x["saldo"])} for x in kj]), hide_index=True, width="stretch",
+                         height=min(62 + 36 * len(kj), 420))
+        else:
+            st.caption("Tidak ada kejadian.")
     st.caption("STOK AKHIR (shift B) = stok awal + pergerakan pagi menurut sistem; HITUNG AKTUAL = hasil opname (ADJUST) akhir shift B, tampil hanya bila ada opname; SELISIH = aktual - sistem. "
                "Shift C (sore) dimulai dari hasil hitung aktual (atau stok akhir shift B bila tidak ada opname). DARI MEJA LAIN = label yang dipindah dari meja lain (asal meja dan jumlahnya). "
-               "DIAMBIL = label keluar dari meja ini. SISA AKHIR HARI = STOK AWAL besok.")
+               "DIAMBIL = label keluar dari meja ini. KOREKSI = penyesuaian/pindah meja/ADJUST di luar kolom lain. SISA AKHIR HARI = STOK AWAL besok.")
 
 
 def _tab_meja():

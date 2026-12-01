@@ -1324,6 +1324,20 @@ def periksa_meja(prn, tgl):
     return {r.label: (r.pabrik, str(r.meja)) for r in d.sort_values("waktu").itertuples()}
 
 
+def meja_otomatis(prn, tgl):
+    """{label: (pabrik, meja)} dari INPUT LABEL operator hari itu (yang terakhir menang); kunci "" = alamat hari itu bila ada, untuk label lain."""
+    out = {}
+    m = data.baca("label_meja")
+    if len(m):
+        m = m[(m["prn"].astype(str) == str(prn)) & (m["tgl"] == tgl)]
+        for r in m.sort_values("waktu").itertuples():
+            out[r.label] = (r.pabrik, str(r.meja))
+            if r.label == "SNI" or r.label.startswith("SNI "):
+                continue
+            out[""] = (r.pabrik, str(r.meja))
+    return out
+
+
 def periksa_simpan(tgl, prn, isi, oleh):
     """isi = {label: (pabrik, meja)}. Menggantikan isian sebelumnya untuk label yang sama. Perubahan tercatat di riwayat."""
     if not isi:
@@ -1363,9 +1377,10 @@ def pakai_matriks(bulan):
     if bulan + "-31" >= MULAI_PERIKSA:  # meja pemeriksaan wajib diisi karyawan: tandai hari yang belum
         pk_ = data.baca("label_periksameja")
         ada = {(str(r.prn), r.tgl, r.label) for r in pk_.itertuples()} if len(pk_) else set()
+        pt_ = _peta_meja()  # operator sudah menginput label / alamat di hari itu: meja terisi otomatis
         for r in b[b["tgl"] >= MULAI_PERIKSA].itertuples():
             k = (str(r.prn), r.tgl)
-            if (str(r.prn), r.tgl, r.label) not in ada and not pen.get(k):
+            if (str(r.prn), r.tgl, r.label) not in ada and not pen.get(k) and (str(r.prn), r.tgl) not in pt_:
                 pen[k] = "belum"
     return g, pen
 
@@ -1695,6 +1710,29 @@ def meja_ringkas(pabrik, meja, tgl):
             hasil[lb] = {"awal": a0, **tot, "sisa": akhir.get(lb, 0), "p": pg, "s": sr, "akhir_pagi": ap, "aktual": aktual.get(lb),
                          "sistem_pagi": sistem_pagi.get(lb, ap)}
     return hasil
+
+
+def kejadian_meja(pabrik, meja, tgl):
+    """Semua kejadian stok di satu meja pada satu tanggal, urut waktu, dengan saldo berjalan per type — untuk menelusuri angka yang tampak janggal.
+    Return list dict(shift, label, grup, kategori, nama, info, jumlah, saldo). Reset (nol-kan meja) dicatat per type yang ikut nol."""
+    lk = lok(pabrik, str(meja))
+    ev, _t = _ledger_c(hari_ini())
+    sal, out = defaultdict(int), []
+    for tg, o, jenis, lk2, lb, v, *k in ev:
+        if tg > tgl:
+            break
+        if tg == tgl and lk2 == lk:
+            kat, nama, info = (list(k[0][:3]) + ["", "", ""])[:3] if k else ("", "", "")
+            sh = "C" if o >= SORE else "B"
+            if jenis == "reset":
+                for kk in [kk for kk in sal if kk[0] == lk and sal[kk]]:
+                    out.append(dict(shift=sh, label=kk[1], grup="KOREKSI", kategori=kat, nama=nama, info=info, jumlah=-sal[kk], saldo=0))
+            elif lb:
+                dv = (v - sal.get((lk2, lb), 0)) if jenis == "set" else v
+                sal_baru = v if jenis == "set" else sal.get((lk2, lb), 0) + v
+                out.append(dict(shift=sh, label=lb, grup=_GRUP.get(kat, "KOREKSI"), kategori=kat, nama=nama, info=info, jumlah=dv, saldo=sal_baru))
+        _terap(sal, jenis, lk2, lb, v)
+    return out
 
 
 def keluar_rinci(pabrik, meja, tgl):

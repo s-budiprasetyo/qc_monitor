@@ -328,3 +328,13 @@ Jadwal Kerja (upload QC/SK + Setting Manual), Absensi, Lembur, tampilan admin ba
 - Dasar pemotongan stok meja: keputusan Foreman > isian karyawan > alamat input label hari itu > otomatis. Label pasangan (SNI/CE7) ikut meja yang sama.
 - Foreman: matriks Pemakaian SAP menandai sel kuning = meja pemeriksaan belum diisi.
 - Google Sheet: tab baru `label_periksameja` (header: tgl, prn, label, pabrik, meja, oleh, waktu); `label_pakaimeja` perlu kolom `jumlah`.
+
+## Tahap 11u — Pabrik/Meja klik di tabel Hasil Kerja + percepatan
+- Kolom PABRIK dan MEJA di depan tabel (sebelum TYPE). Klik kotak → pilih pabrik / meja → langsung tersimpan (`label_periksameja`). Tanpa tombol simpan; bagian isian di bawah tabel dihapus.
+- Isi otomatis dari INPUT LABEL hari itu (biru), boleh diubah (hijau). Merah putus-putus = belum diisi (wajib, mulai `QC_MULAI_PERIKSA`). Hari yang sudah punya input label tidak lagi ditandai "belum" di matriks Foreman.
+- Percepatan: `core/data.py` memakai data lama langsung (maks 30 menit) sambil menyegarkannya di latar belakang, jadi halaman tidak menunggu bacaan Google Sheet saat tembolok 60 detik habis. Penulisan di sesi yang sama tetap langsung terlihat.
+
+## Tahap 11v — Stok Label Meja: kolom KOREKSI + Telusuri kejadian
+- Dialog Stok Label Meja (shift B dan C) kini punya kolom **KOREKSI** (sebelumnya tersembunyi sehingga STOK AKHIR tampak tak sesuai: 87 − 94 ≠ 61).
+- Expander "Telusuri semua kejadian meja ini hari ini": semua kejadian meja itu (urut waktu) + saldo berjalan per type (`stok.kejadian_meja`).
+- Sumber koreksi: ADJUST/opname (SET), koreksi sisa fisik saat Pindah Meja (PM_KOREKSI), RESET.

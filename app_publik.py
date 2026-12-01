@@ -299,38 +299,6 @@ def dlg_hari(bln, prn, tgl):
             st.info("Pindah meja hanya bisa dicatat oleh pemilik nama ini (login) atau admin.")
 
 
-def _isi_meja_periksa(prn, tgl, rinci, saved, wajib):
-    """Karyawan mengisi meja (pabrik + nomor) tempat tiap type OP100 diperiksa. Dasar aplikasi mengurangi stok meja yang benar."""
-    lbs = _label_op100(rinci)
-    if not lbs:
-        return
-    hari_lalu = (label.hari_ini() - date.fromisoformat(tgl)).days
-    adm = bool(st.session_state.get("adm"))
-    if not boleh(prn) or (hari_lalu > stok.HARI_PERIKSA and not adm):
-        if wajib and not all(lb in saved for lb in lbs):
-            st.caption("Meja pemeriksaan belum diisi. " + ("Hanya pemilik nama ini (login) atau admin yang bisa mengisi." if not boleh(prn)
-                                                          else f"Sudah lewat {stok.HARI_PERIKSA} hari, hubungi admin."))
-        return
-    st.markdown("**MEJA PEMERIKSAAN PER TYPE**" + (" <span style='color:#c00000;font-size:12px;font-weight:800'>wajib diisi</span>" if wajib else ""), unsafe_allow_html=True)
-    st.caption("Pilih pabrik dan meja tempat kamu memeriksa tiap type. Aplikasi memakai ini untuk mengurangi stok label di meja yang benar. "
-               "Pindah meja pada type yang sama: isi meja terakhir di sini, dan catat meja sebelumnya di tab PINDAH MEJA.")
-    pilih = {}
-    for lb, nm in lbs.items():
-        with st.container(border=True, key=f"pmp_{prn}_{tgl}_{lb}"):
-            kp = f"pmp_{prn}_{tgl}_{lb}"
-            pilih[lb] = label_ui.pilih_meja(kp, f"{lb} ({nm})", prn, tgl, wajib=True, bawaan=saved.get(lb))
-    lengkap = all(p and m for p, m in pilih.values())
-    if st.button("SIMPAN MEJA PEMERIKSAAN", type="primary", width="stretch", key=f"pmp_simpan_{prn}_{tgl}", disabled=not lengkap):
-        g = stok.periksa_simpan(tgl, prn, {lb: (p, m) for lb, (p, m) in pilih.items()}, _oleh())
-        if g:
-            st.error(g)
-        else:
-            st.toast("Meja pemeriksaan tersimpan.", icon="✅")
-            st.rerun(scope="fragment")
-    if not lengkap:
-        st.caption("Lengkapi pabrik dan meja semua type, lalu tekan simpan.")
-
-
 def _label_op100(rinci):
     """{label: 'TYPE WARNA'} untuk baris OP100 yang memakai label (urut sesuai tabel)."""
     out = {}
@@ -344,28 +312,141 @@ def _label_op100(rinci):
     return out
 
 
+_CSS_HK = """<style>
+.st-key-hk{overflow-x:auto;padding-bottom:4px}
+.st-key-hk [data-testid=stVerticalBlock]{gap:0!important}
+.st-key-hk>[data-testid=stVerticalBlock]{min-width:860px}
+.st-key-hk [data-testid=stMarkdownContainer]{margin:0!important}
+.st-key-hk [data-testid=stMarkdownContainer] p{margin:0!important;padding:0!important}
+.st-key-hk [data-testid=stHorizontalBlock]{gap:0!important;flex-wrap:nowrap!important;align-items:stretch}
+.st-key-hk [data-testid=stColumn]{border:1px solid #111;margin:0 -1px -1px 0;padding:3px 4px;display:flex;align-items:center;justify-content:center;
+  min-width:0!important;background:#fff;font-size:13px;text-align:center;white-space:nowrap}
+.st-key-hk [data-testid=stColumn] [data-testid=stMarkdownContainer] p{margin:0;font-size:13px;line-height:1.25}
+.st-key-hk .st-key-hkh [data-testid=stColumn]{background:#ffff33;font-weight:800}
+.st-key-hk .st-key-hkh p{font-size:12px!important;font-weight:800}
+.st-key-hk .st-key-hkt [data-testid=stColumn]{background:#f1f1f1;font-weight:800}
+.st-key-hk [data-testid=stColumn]{min-height:42px}
+.st-key-hk .st-key-hkh [data-testid=stColumn]{min-height:34px}
+.st-key-hk [data-testid=stColumn]>[data-testid=stVerticalBlock]{width:100%;gap:0!important;justify-content:center;align-items:stretch;height:100%}
+.st-key-hk [data-testid=stColumn] [data-testid=stElementContainer]{width:100%}
+.st-key-hk [data-testid=stColumn] p{text-align:center;width:100%}
+.st-key-hk button{min-height:0;padding:4px 6px;font-weight:700;font-size:13px;border-radius:8px;width:100%}
+[class*="st-key-hkb_"] button{background:#fff5f5;border:2px dashed #d33;color:#c00}
+[class*="st-key-hkg_"] button{background:#effaf3;border:1.5px solid #2a6;color:#145}
+[class*="st-key-hka_"] button{background:#eef4ff;border:1.5px solid #2a6bd6;color:#124}
+[class*="st-key-hkn_"] button{background:#f6f6f6;border:1px dashed #aaa;color:#777}
+.hk-v{font-weight:700}.hk-m{color:#999}
+</style>"""
+
+
+def _hk_pilih(kp, prn, tgl, lb, pab=None, mej=None, saved=None, auto=None):
+    """Callback klik kotak: pilih pabrik (meja dikosongkan) atau meja (lalu tersimpan langsung)."""
+    ss = st.session_state
+    cur_p, cur_m = _hk_nilai(kp, lb, saved or {}, auto or {})[:2]
+    if pab:
+        if pab != cur_p:
+            ss[f"{kp}_pab"] = pab
+            ss[f"{kp}_mej"] = None
+    if mej and cur_p:
+        g = stok.periksa_simpan(tgl, prn, {lb: (cur_p, str(mej))}, _oleh())
+        if g:
+            st.toast(g, icon="⚠️")
+        else:
+            ss[f"{kp}_pab"] = cur_p
+            ss[f"{kp}_mej"] = str(mej)
+            st.toast(f"{lb}: {cur_p} · Meja {mej} tersimpan", icon="✅")
+    ss[f"{kp}_n"] = ss.get(f"{kp}_n", 0) + 1  # kunci popover berganti → tertutup lagi
+
+
+def _hk_nilai(kp, lb, saved, auto):
+    """(pabrik, meja, sumber): isian sementara > tersimpan > otomatis dari input label. sumber: 'isi' | 'auto' | ''."""
+    ss = st.session_state
+    sv, au = saved.get(lb), auto.get(lb) or auto.get("")
+    if ss.get(f"{kp}_pab"):
+        pab = ss[f"{kp}_pab"]
+        if f"{kp}_mej" in ss:
+            return pab, ss[f"{kp}_mej"], ("isi" if ss[f"{kp}_mej"] else "")
+        base = sv or au
+        mej = base[1] if base and base[0] == pab else None
+        return pab, mej, ("isi" if mej else "")
+    if sv:
+        return sv[0], sv[1], "isi"
+    if au:
+        return au[0], au[1], "auto"
+    return None, None, ""
+
+
 def _isi_hasil(bln, prn, tgl):
     rinci, total = logic.detail_hari(bln, prn, tgl)
     saved = stok.periksa_meja(prn, tgl)
+    auto = stok.meja_otomatis(prn, tgl)
     wajib = tgl >= stok.MULAI_PERIKSA
     tb = label.jenis_tabel()
-    h = ("<div style='overflow-x:auto'><table class='d'><tr><th>TYPE</th><th>WARNA</th><th>PABRIK</th><th>FORMING</th><th>OPERATION</th><th>PERIKSA</th><th>TARGET</th>"
-         "<th>% HASIL KERJA</th><th>PABRIK MEJA</th><th>MEJA</th></tr>")
-    for r in rinci:
-        lb = label.label_untuk_sap(r["type"], r["warna"], tb)[0] if str(r["op"]).strip() == "100" else ""
-        if lb and lb in saved:
-            pm_, mj_ = html.escape(saved[lb][0]), html.escape(saved[lb][1])
-        elif lb and wajib:
-            pm_ = mj_ = "<span style='color:#c00000;font-weight:800'>belum diisi</span>"
-        else:
-            pm_ = mj_ = "-"
-        h += (f"<tr><td class='l'>{html.escape(r['type'])}</td><td>{html.escape(r['warna']) or '-'}</td>"
-              f"<td>{html.escape(r['pabrik']) or '-'}</td><td>{html.escape(r['forming']) or '-'}</td><td>OP{html.escape(r['op'])}</td><td>{angka(r['periksa'])}</td>"
-              f"<td>{angka(r['target']) if r['target'] else '-'}</td>"
-              f"<td>{kotak(r['pct'], 1) if r['pct'] is not None else '-'}</td><td>{pm_}</td><td>{mj_}</td></tr>")
-    h += f"<tr class='tot'><td colspan='7' class='l'>% TOTAL</td><td>{kotak(total, 1) if total is not None else '-'}</td><td></td><td></td></tr></table></div>"
-    st.markdown(f"<div class='sx'>{h}</div>", unsafe_allow_html=True)
-    _isi_meja_periksa(prn, tgl, rinci, saved, wajib)
+    hari_lalu = (label.hari_ini() - date.fromisoformat(tgl)).days
+    adm = bool(st.session_state.get("adm"))
+    bisa = boleh(prn) and (hari_lalu <= stok.HARI_PERIKSA or adm)
+    W = [1.2, 1.1, 1.0, 0.6, 0.75, 0.7, 0.8, 0.8, 0.9, 0.8]
+    st.markdown(_CSS_HK, unsafe_allow_html=True)
+    with st.container(key="hk"):
+        with st.container(key="hkh"):
+            for c, t in zip(st.columns(W), ["PABRIK", "MEJA", "TYPE", "WARNA", "FORMING", "OP", "PERIKSA", "TARGET", "% HASIL", "PAB. SAP"]):
+                c.markdown(t)
+        for i, r in enumerate(rinci):
+            lb = label.label_untuk_sap(r["type"], r["warna"], tb)[0] if str(r["op"]).strip() == "100" else ""
+            cs = st.columns(W)
+            if not lb:
+                cs[0].markdown("<span class='hk-m'>-</span>", unsafe_allow_html=True)
+                cs[1].markdown("<span class='hk-m'>-</span>", unsafe_allow_html=True)
+            else:
+                kp = f"hkp_{prn}_{tgl}_{lb}"
+                pab, mej, src = _hk_nilai(kp, lb, saved, auto)
+                n = st.session_state.get(f"{kp}_n", 0)
+                ok = "g" if src == "isi" else "a"
+                gp = ok if pab else ("b" if wajib else "n")
+                gm = ok if mej else ("b" if wajib else "n")
+                tp = pab or "pilih pabrik"
+                tm = f"Meja {mej}" if mej else "pilih meja"
+                if not bisa:
+                    cs[0].markdown(f"<span class='hk-v'>{html.escape(pab) if pab else ('<span style=color:#c00>belum diisi</span>' if wajib else '-')}</span>", unsafe_allow_html=True)
+                    cs[1].markdown(f"<span class='hk-v'>{html.escape(tm) if mej else ('<span style=color:#c00>belum diisi</span>' if wajib else '-')}</span>", unsafe_allow_html=True)
+                else:
+                    with cs[0]:
+                        with st.container(key=f"hk{gp}_p{i}_{n}"):
+                            with st.popover(tp, width="stretch"):
+                                for p_ in label.PABRIK:
+                                    st.button(p_, key=f"{kp}_bp_{i}_{p_}_{n}", width="stretch", type="primary" if p_ == pab else "secondary",
+                                              on_click=_hk_pilih, args=(kp, prn, tgl, lb), kwargs=dict(pab=p_, saved=saved, auto=auto))
+                    with cs[1]:
+                        with st.container(key=f"hk{gm}_m{i}_{n}"):
+                            with st.popover(tm, width="stretch"):
+                                if not pab:
+                                    st.caption("Pilih pabrik dulu.")
+                                else:
+                                    dm = label.meja_daftar(pab)
+                                    for j in range(0, len(dm), 5):
+                                        for c_, m_ in zip(st.columns(5), dm[j:j + 5]):
+                                            c_.button(m_, key=f"{kp}_bm_{i}_{m_}_{n}", width="stretch", type="primary" if m_ == mej else "secondary",
+                                                      on_click=_hk_pilih, args=(kp, prn, tgl, lb), kwargs=dict(mej=m_, saved=saved, auto=auto))
+            cs[2].markdown(f"<span style='text-align:left'>{html.escape(r['type'])}</span>", unsafe_allow_html=True)
+            cs[3].markdown(html.escape(r["warna"]) or "-")
+            cs[4].markdown(html.escape(r["forming"]) or "-")
+            cs[5].markdown(f"OP{html.escape(r['op'])}")
+            cs[6].markdown(angka(r["periksa"]))
+            cs[7].markdown(angka(r["target"]) if r["target"] else "-")
+            cs[8].markdown(kotak(r["pct"], 1) if r["pct"] is not None else "-", unsafe_allow_html=True)
+            cs[9].markdown(html.escape(r["pabrik"]) or "-")
+        with st.container(key="hkt"):
+            cs = st.columns([sum(W[:8]), W[8], W[9]])
+            cs[0].markdown("% TOTAL")
+            cs[1].markdown(kotak(total, 1) if total is not None else "-", unsafe_allow_html=True)
+            cs[2].markdown("")
+    if _label_op100(rinci):
+        if bisa:
+            st.caption("Klik kotak PABRIK / MEJA untuk mengisi (langsung tersimpan). Biru = otomatis dari INPUT LABEL, boleh diubah. "
+                       + ("Merah putus-putus = belum diisi (wajib). " if wajib else "") + "OP115 tidak perlu.")
+        elif wajib and not all((saved.get(lb) or auto.get(lb) or auto.get("")) for lb in _label_op100(rinci)):
+            st.caption("Meja pemeriksaan belum diisi. " + ("Hanya pemilik nama ini (login) atau admin yang bisa mengisi." if not boleh(prn)
+                                                          else f"Sudah lewat {stok.HARI_PERIKSA} hari, hubungi admin."))
     ada = data.pengajuan_ada(prn, tgl)
     if ada:
         st.markdown("**ALASAN TIDAK TARGET YANG SUDAH DIAJUKAN**")

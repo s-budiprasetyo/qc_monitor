@@ -82,10 +82,46 @@ def _lengkapi_trx(nama, df):
     return df
 
 
+STALE = 1800  # detik; data tembolok yang sudah lewat TTL tetap dipakai (langsung tampil) sambil disegarkan di latar belakang
+_sedang = set()
+
+
+def _segarkan(nama_list, s):
+    """Baca ulang tabel (paralel) di thread latar; hasil dibuang bila ada penulisan lokal selagi membaca."""
+    import threading
+    c = _tembolok()
+    v0 = c.get("_v", 0)
+    nama_list = [n for n in nama_list if n not in _sedang]
+    if not nama_list:
+        return
+    _sedang.update(nama_list)
+
+    def kerja():
+        try:
+            from concurrent.futures import ThreadPoolExecutor
+            def _b(n):
+                try:
+                    return n, s.read(n)
+                except Exception:
+                    return n, None
+            with ThreadPoolExecutor(min(4, len(nama_list))) as ex:
+                for n, df in ex.map(_b, nama_list):
+                    if df is not None and c.get("_v", 0) == v0:
+                        c[n] = (time.time(), _lengkapi_trx(n, norm_sni(n, df)))
+        finally:
+            _sedang.difference_update(nama_list)
+    threading.Thread(target=kerja, daemon=True).start()
+
+
 def baca(nama):
     c, sekarang_ = _tembolok(), time.time()
-    if nama in c and sekarang_ - c[nama][0] < TTL:
-        return c[nama][1].copy()
+    if nama in c:
+        umur = sekarang_ - c[nama][0]
+        if umur < TTL:
+            return c[nama][1].copy()
+        if umur < STALE:  # data agak lama: tampilkan sekarang, segarkan diam-diam
+            _segarkan([nama], store())
+            return c[nama][1].copy()
     df = norm_sni(nama, store().read(nama))
     df = _lengkapi_trx(nama, df)
     c[nama] = (sekarang_, df)
@@ -93,13 +129,16 @@ def baca(nama):
 
 
 def muat(nama_list, maks=6):
-    """Isi tembolok beberapa tabel SEKALIGUS (paralel). Di Google Sheet tiap tabel = satu panggilan API (~0,5-1 detik); membaca belasan tabel
-    berurutan itu yang membuat halaman lambat saat tembolok habis. Best-effort: galat diabaikan, pembacaan biasa tetap jalan sesudahnya."""
+    """Isi tembolok beberapa tabel SEKALIGUS (paralel). Di Google Sheet tiap tabel = satu panggilan API (~0,5-1 detik).
+    Tabel yang belum ada di tembolok dibaca paralel sekarang; yang cuma kedaluwarsa disegarkan di latar belakang (halaman tidak menunggu)."""
     c, sekarang_ = _tembolok(), time.time()
-    perlu = [n for n in dict.fromkeys(nama_list) if not (n in c and sekarang_ - c[n][0] < TTL)]
-    if len(perlu) < 2:
-        return
+    baru = [n for n in dict.fromkeys(nama_list) if n not in c or sekarang_ - c[n][0] >= STALE]
+    lama = [n for n in dict.fromkeys(nama_list) if n in c and TTL <= sekarang_ - c[n][0] < STALE]
     s = store()  # diambil di thread utama
+    if lama:
+        _segarkan(lama, s)
+    if len(baru) < 2:
+        return
 
     def _baca(n):
         try:
@@ -107,8 +146,8 @@ def muat(nama_list, maks=6):
         except Exception:
             return n, None
     from concurrent.futures import ThreadPoolExecutor
-    with ThreadPoolExecutor(min(maks, len(perlu))) as ex:
-        for n, df in ex.map(_baca, perlu):
+    with ThreadPoolExecutor(min(maks, len(baru))) as ex:
+        for n, df in ex.map(_baca, baru):
             if df is None:
                 continue
             c[n] = (time.time(), _lengkapi_trx(n, norm_sni(n, df)))
