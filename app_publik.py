@@ -335,7 +335,9 @@ _CSS_HK = """<style>
 [class*="st-key-hkg_"] button{background:#effaf3;border:1.5px solid #2a6;color:#145}
 [class*="st-key-hka_"] button{background:#eef4ff;border:1.5px solid #2a6bd6;color:#124}
 [class*="st-key-hkn_"] button{background:#f6f6f6;border:1px dashed #aaa;color:#777}
-.hk-v{font-weight:700}.hk-m{color:#999}
+[class*="st-key-hkl_"] button{background:transparent;border:none;color:#1a56c9;text-decoration:underline dotted;padding:2px 4px}
+[class*="st-key-hkl_"] button:hover{background:#eef4ff}
+.hk-v{font-weight:700}.hk-m{color:#999}.hk-s{font-size:10.5px;color:#555;line-height:1.2}
 </style>"""
 
 
@@ -376,20 +378,82 @@ def _hk_nilai(kp, lb, saved, auto):
     return None, None, ""
 
 
+def _panel_bagi(prn, tgl, lb, total, tersimpan, saved, auto, nama):
+    """Bagi pemakaian label satu type ke beberapa meja (pcs bagus). Baris terakhir otomatis = sisa."""
+    kp = f"bgi_{prn}_{tgl}_{lb}"
+    ss = st.session_state
+    if f"{kp}_n" not in ss:
+        ss[f"{kp}_n"] = max(2, len(tersimpan))
+    with st.container(border=True):
+        st.markdown(f"**BAGI PEMAKAIAN LABEL · {html.escape(nama)}**")
+        st.caption(f"Pcs bagus {total:,} = jumlah label yang dipotong dari stok meja (pcs bagus SAP type ini hari ini). Baris terakhir otomatis = sisa.".replace(",", "."))
+        n = ss[f"{kp}_n"]
+        baris, sisa = [], total
+        for i in range(n):
+            st.markdown(f"<div class='ls-lbl'>BARIS {i + 1}</div>", unsafe_allow_html=True)
+            if i < len(tersimpan):
+                bw = (tersimpan[i][0], tersimpan[i][1])
+            elif i == 0:
+                bw = (saved.get(lb) or auto.get(lb) or auto.get("") or (None, None))[:2]
+            else:
+                bw = (None, None)
+            pm = label_ui.pilih_meja(f"{kp}_r{i}", "", prn, tgl, wajib=True, bawaan=bw if bw[0] else (None, None))
+            if i < n - 1:
+                v0 = tersimpan[i][2] if i < len(tersimpan) and tersimpan[i][2] else None
+                jml = st.number_input(f"Pcs bagus baris {i + 1}", min_value=0, max_value=max(total, 0), step=1, value=v0, placeholder="jumlah", key=f"{kp}_j{i}") or 0
+                sisa -= jml
+            else:
+                jml = max(sisa, 0)
+                st.markdown(f"<div class='ls-lbl'>PCS BAGUS BARIS {i + 1} (SISA)</div><b>{jml:,}</b>".replace(",", "."), unsafe_allow_html=True)
+            baris.append((pm[0], pm[1], jml))
+        c1, c2, c3 = st.columns(3)
+        c1.button("+ Tambah baris", key=f"{kp}_tb", width="stretch", on_click=ss.__setitem__, args=(f"{kp}_n", n + 1))
+        c2.button("− Hapus baris terakhir", key=f"{kp}_hb", width="stretch", disabled=n <= 2, on_click=ss.__setitem__, args=(f"{kp}_n", n - 1))
+        c3.button("Tutup", key=f"{kp}_x", width="stretch", on_click=ss.pop, args=("bgp", None))
+        if sisa < 0:
+            st.error("Jumlah baris melebihi pcs bagus.")
+        lengkap = sisa > 0 and all(p and m for p, m, _j in baris) and all(j > 0 for _p, _m, j in baris[:-1])
+        info = ", ".join(f"{lok_nama_(p, m)} −{j}" for p, m, j in baris if p and m)
+        if info:
+            st.markdown(f"<div style='background:#eef4ff;border-radius:8px;padding:8px 10px;font-size:12.5px'>Stok label dipotong: <b>{html.escape(info)}</b></div>", unsafe_allow_html=True)
+        b1, b2 = st.columns(2)
+        if b1.button("SIMPAN PEMBAGIAN", type="primary", width="stretch", key=f"{kp}_s", disabled=not lengkap):
+            g = stok.bagi_simpan(tgl, prn, lb, baris, total, _oleh())
+            if g:
+                st.error(g)
+            else:
+                for k_ in [k_ for k_ in ss if str(k_).startswith(kp)]:
+                    ss.pop(k_, None)
+                ss.pop("bgp", None)
+                st.toast("Pembagian tersimpan.", icon="✅")
+                st.rerun(scope="fragment")
+        if tersimpan and b2.button("HAPUS PEMBAGIAN", width="stretch", key=f"{kp}_h"):
+            stok.bagi_hapus(tgl, prn, lb, _oleh())
+            for k_ in [k_ for k_ in ss if str(k_).startswith(kp)]:
+                ss.pop(k_, None)
+            ss.pop("bgp", None)
+            st.rerun(scope="fragment")
+
+
+def lok_nama_(p, m):
+    return stok.lok_nama(stok.lok(p, str(m)))
+
+
 def _isi_hasil(bln, prn, tgl):
     rinci, total = logic.detail_hari(bln, prn, tgl)
     saved = stok.periksa_meja(prn, tgl)
     auto = stok.meja_otomatis(prn, tgl)
+    bagi = stok.bagi_meja(prn, tgl)
     wajib = tgl >= stok.MULAI_PERIKSA
     tb = label.jenis_tabel()
     hari_lalu = (label.hari_ini() - date.fromisoformat(tgl)).days
     adm = bool(st.session_state.get("adm"))
     bisa = boleh(prn) and (hari_lalu <= stok.HARI_PERIKSA or adm)
-    W = [1.2, 1.1, 1.0, 0.6, 0.75, 0.7, 0.8, 0.8, 0.9, 0.8]
+    W = [1.2, 1.1, 1.0, 0.6, 0.75, 0.7, 0.9, 0.85, 0.8, 0.9]
     st.markdown(_CSS_HK, unsafe_allow_html=True)
     with st.container(key="hk"):
         with st.container(key="hkh"):
-            for c, t in zip(st.columns(W), ["PABRIK", "MEJA", "TYPE", "WARNA", "FORMING", "OP", "PERIKSA", "TARGET", "% HASIL", "PAB. SAP"]):
+            for c, t in zip(st.columns(W), ["PABRIK", "MEJA", "TYPE", "WARNA", "FORMING", "OP", "PERIKSA", "PCS BAGUS", "TARGET", "% HASIL"]):
                 c.markdown(t)
         for i, r in enumerate(rinci):
             lb = label.label_untuk_sap(r["type"], r["warna"], tb)[0] if str(r["op"]).strip() == "100" else ""
@@ -397,6 +461,9 @@ def _isi_hasil(bln, prn, tgl):
             if not lb:
                 cs[0].markdown("<span class='hk-m'>-</span>", unsafe_allow_html=True)
                 cs[1].markdown("<span class='hk-m'>-</span>", unsafe_allow_html=True)
+            elif lb in bagi:
+                cs[0].markdown(f"<span class='hk-v' style='color:#145'>dibagi {len(bagi[lb])} meja</span>", unsafe_allow_html=True)
+                cs[1].markdown("<div class='hk-s'>" + "<br>".join(f"P{p_[-1] if p_.startswith('Pabrik') else p_} · M{m_}: {n_ or 'sisa'}" for p_, m_, n_ in bagi[lb]) + "</div>", unsafe_allow_html=True)
             else:
                 kp = f"hkp_{prn}_{tgl}_{lb}"
                 pab, mej, src = _hk_nilai(kp, lb, saved, auto)
@@ -431,18 +498,27 @@ def _isi_hasil(bln, prn, tgl):
             cs[3].markdown(html.escape(r["warna"]) or "-")
             cs[4].markdown(html.escape(r["forming"]) or "-")
             cs[5].markdown(f"OP{html.escape(r['op'])}")
-            cs[6].markdown(angka(r["periksa"]))
-            cs[7].markdown(angka(r["target"]) if r["target"] else "-")
-            cs[8].markdown(kotak(r["pct"], 1) if r["pct"] is not None else "-", unsafe_allow_html=True)
-            cs[9].markdown(html.escape(r["pabrik"]) or "-")
+            if lb and bisa:
+                with cs[6]:
+                    with st.container(key=f"hkl_{i}"):
+                        st.button(f"{angka(r['periksa'])} ⋮", key=f"hkb_{prn}_{tgl}_{i}", help="Klik untuk membagi pemakaian label ke beberapa meja",
+                                  on_click=st.session_state.__setitem__, args=("bgp", (prn, tgl, lb)))
+            else:
+                cs[6].markdown(angka(r["periksa"]))
+            cs[7].markdown(angka(r["bagus"]) if str(r["op"]).strip() == "100" else "-")
+            cs[8].markdown(angka(r["target"]) if r["target"] else "-")
+            cs[9].markdown(kotak(r["pct"], 1) if r["pct"] is not None else "-", unsafe_allow_html=True)
         with st.container(key="hkt"):
-            cs = st.columns([sum(W[:8]), W[8], W[9]])
+            cs = st.columns([sum(W[:9]), W[9]])
             cs[0].markdown("% TOTAL")
             cs[1].markdown(kotak(total, 1) if total is not None else "-", unsafe_allow_html=True)
-            cs[2].markdown("")
+    buka = st.session_state.get("bgp")
+    if bisa and buka and buka[0] == prn and buka[1] == tgl:
+        tot_b = int(sum(r["bagus"] for r in rinci if str(r["op"]).strip() == "100" and label.label_untuk_sap(r["type"], r["warna"], tb)[0] == buka[2]))
+        _panel_bagi(prn, tgl, buka[2], tot_b, bagi.get(buka[2], []), saved, auto, _label_op100(rinci).get(buka[2], buka[2]))
     if _label_op100(rinci):
         if bisa:
-            st.caption("Klik kotak PABRIK / MEJA untuk mengisi (langsung tersimpan). Biru = otomatis dari INPUT LABEL, boleh diubah. "
+            st.caption("Klik kotak PABRIK / MEJA untuk mengisi (langsung tersimpan); klik angka PERIKSA (biru) bila satu type dipakai di beberapa meja. Biru = otomatis dari INPUT LABEL, boleh diubah. "
                        + ("Merah putus-putus = belum diisi (wajib). " if wajib else "") + "OP115 tidak perlu.")
         elif wajib and not all((saved.get(lb) or auto.get(lb) or auto.get("")) for lb in _label_op100(rinci)):
             st.caption("Meja pemeriksaan belum diisi. " + ("Hanya pemilik nama ini (login) atau admin yang bisa mengisi." if not boleh(prn)

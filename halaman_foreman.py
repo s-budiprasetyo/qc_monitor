@@ -1490,6 +1490,10 @@ def _lapor_hitung():
     return _hitung_cache("lapor", stok.lapor_buka)
 
 
+def _minus_hitung():
+    return _hitung_cache("fmin", stok.foreman_minus)
+
+
 def _pakai_hitung():
     return _hitung_cache("pakai", stok.pakai_buka)
 
@@ -1749,6 +1753,102 @@ def _kartu_notif(n, oleh):
             st.rerun(scope="fragment")
 
 
+def _ke_telusur(lb, dept):
+    st.session_state.update({"ts_label": lb, "ts_wil": "QC SK" if dept == "SK" else "QC (P1+P2)", "nt_mode": "Telusuri stok"})
+
+
+def _telusuri(oleh):
+    """Telusuri satu type: stok awal, masuk, keluar, saldo, siapa memakai / menerima di meja mana, sampai sisa akhir; plus tombol Tambah stok masuk."""
+    st.markdown(CSS_TS, unsafe_allow_html=True)
+    c = st.columns([1.3, 1, 1])
+    st.session_state.setdefault("ts_wil", "QC (P1+P2)")
+    wil = c[0].segmented_control("Wilayah", ["QC (P1+P2)", "Pabrik 1", "Pabrik 2", "QC SK"], key="ts_wil") or "QC (P1+P2)"
+    semua = stok.semua_label()
+    if st.session_state.get("ts_label") not in semua:
+        st.session_state["ts_label"] = semua[0] if semua else None
+    lb = c[1].selectbox("Type", semua, key="ts_label", placeholder="Pilih type…")
+    st.session_state.setdefault("ts_sejak", date.fromisoformat(stok.MULAI))
+    sejak = c[2].date_input("Sejak", key="ts_sejak", format="DD/MM/YYYY")
+    if st.button("+ Tambah stok masuk", type="primary", key="ts_tambah_btn"):
+        st.session_state["ts_tambah"] = not st.session_state.get("ts_tambah")
+    if st.session_state.get("ts_tambah"):
+        _tambah_stok_masuk(oleh, wil, lb)
+    if not lb:
+        st.info("Pilih type label.")
+        return
+    t = stok.telusur(lb, wil, _tgl_iso(sejak))
+    r1, r2, r3, r4 = st.columns(4)
+    mnus = t["akhir_foreman"] < 0
+    r1.markdown(f"<div class='ts-k'>Saldo Foreman<br><b style='color:{'#c00' if mnus else '#0b3d91'}'>{t['akhir_foreman']:,}</b></div>".replace(",", "."), unsafe_allow_html=True)
+    r2.markdown(f"<div class='ts-k'>Sisa di meja ({html.escape(wil)})<br><b>{t['akhir_meja']:,}</b></div>".replace(",", "."), unsafe_allow_html=True)
+    r3.markdown(f"<div class='ts-k'>Total<br><b>{t['akhir_foreman'] + t['akhir_meja']:,}</b></div>".replace(",", "."), unsafe_allow_html=True)
+    hb = t["habis"]
+    r4.markdown(f"<div class='ts-k'>Foreman {'minus/habis' if hb else 'masih ada'}<br><b style='color:{'#c00' if hb else '#1d6f2f'}'>{(hb[8:10] + '/' + hb[5:7]) if hb else 'ya'}</b></div>", unsafe_allow_html=True)
+    if not t["rows"]:
+        st.caption("Tidak ada kejadian untuk type ini pada rentang itu.")
+        return
+    st.markdown("**RINGKAS PER HARI**")
+    def _n(v):
+        return f"{int(v):,}".replace(",", ".") if v else "–"
+    hd = pd.DataFrame([{"TANGGAL": f"{h['tgl'][8:10]}/{h['tgl'][5:7]}", "FOREMAN AWAL": _n(h["awal_foreman"]), "MASUK": _n(h["masuk"]), "KELUAR": _n(h["keluar"]),
+                        "FOREMAN AKHIR": _n(h["akhir_foreman"]), "MEJA AWAL": _n(h["awal_meja"]), "KE MEJA/LAIN": _n(h["ke_meja"]), "SAP": _n(h["sap"]),
+                        "AFKIR": _n(h["afkir"]), "MEJA AKHIR": _n(h["akhir_meja"])} for h in t["harian"]])
+    st.dataframe(hd, hide_index=True, width="stretch", height=min(60 + 36 * len(hd), 360))
+    if t["per_meja"]:
+        st.markdown("**SISA DI MEJA SAAT INI** (saldo akhir)")
+        st.caption(" · ".join(f"Meja {m}: **{n:,}**".replace(",", ".") for m, n in t["per_meja"]))
+    with st.expander(f"Rincian semua kejadian ({len(t['rows'])})"):
+        rd = pd.DataFrame([{"TGL": f"{x['tgl'][8:10]}/{x['tgl'][5:7]}", "SHIFT": x["shift"], "LOKASI": stok.lok_nama(x["lokasi"]), "KEJADIAN": stok._KAT_TEKS.get(x["kategori"], x["kategori"]),
+                            "OLEH / PIC": x["nama"], "KETERANGAN": x["info"], "MASUK": _n(x["jumlah"]) if x["jumlah"] > 0 else "–", "KELUAR": _n(x["jumlah"]) if x["jumlah"] < 0 else "–",
+                            "SALDO FOREMAN": _n(x["saldo_foreman"]) if x["saldo_foreman"] else "0", "SALDO MEJA": _n(x["saldo_meja"]) if x["saldo_meja"] else "0"} for x in t["rows"]])
+        st.dataframe(rd, hide_index=True, width="stretch", height=min(60 + 36 * len(rd), 520))
+
+
+def _tambah_stok_masuk(oleh, wil, lb0):
+    dept = "SK" if wil == "QC SK" else "QC"
+    with st.container(border=True):
+        st.markdown("**TAMBAH STOK MASUK**")
+        c = st.columns(3)
+        st.session_state.setdefault("tm_tgl", label.hari_ini())
+        st.session_state.setdefault("tm_ke", "Foreman SK" if dept == "SK" else "Foreman QC")
+        tgl = c[0].date_input("Tanggal", key="tm_tgl", format="DD/MM/YYYY")
+        ke = c[1].segmented_control("Masuk ke", ["Foreman QC", "Foreman SK"], key="tm_ke") or "Foreman QC"
+        dp = "SK" if ke == "Foreman SK" else "QC"
+        opsi = ["Packing", "Gudang konsumen", "Dari QC" if dp == "SK" else "Dari SK"]
+        sumber = c[2].segmented_control("Sumber", opsi, default=opsi[0], key=f"tm_sumber_{dp}") or opsi[0]
+        n = st.session_state.setdefault("tm_n", 1)
+        semua = stok.semua_label()
+        baris = []
+        for i in range(n):
+            d = st.columns([1.3, 1, 2])
+            if i == 0 and f"tm_lb_{i}" not in st.session_state and lb0 in semua:
+                st.session_state[f"tm_lb_{i}"] = lb0
+            lb = d[0].selectbox("Type", semua, key=f"tm_lb_{i}", placeholder="Type…", label_visibility="collapsed" if i else "visible")
+            jm = d[1].number_input("Jumlah", min_value=0, step=1, value=None, placeholder="jumlah", key=f"tm_jm_{i}", label_visibility="collapsed" if i else "visible")
+            d[2].text_input("Catatan", key=f"tm_ct_{i}", placeholder="no. surat jalan, dll", label_visibility="collapsed" if i else "visible")
+            if lb and jm:
+                baris.append((lb, int(jm)))
+        b1, b2 = st.columns(2)
+        b1.button("+ Tambah type", key="tm_plus", width="stretch", on_click=st.session_state.__setitem__, args=("tm_n", n + 1))
+        cat = "; ".join(x for x in (st.session_state.get(f"tm_ct_{i}", "") for i in range(n)) if x)
+        if b2.button("SIMPAN", type="primary", key="tm_simpan", width="stretch", disabled=not baris):
+            g = stok.stok_masuk_simpan(_tgl_iso(tgl), dp, sumber, baris, cat, oleh)
+            if g:
+                st.error(g)
+            else:
+                for k_ in [k_ for k_ in st.session_state if str(k_).startswith("tm_") and k_ != "tm_ke"]:
+                    st.session_state.pop(k_, None)
+                st.session_state["ts_tambah"] = False
+                st.toast("Stok masuk tersimpan.", icon="✅")
+                st.rerun(scope="fragment")
+
+
+CSS_TS = """<style>
+.ts-k{background:#f4f7fc;border:1px solid #d6e0f2;border-radius:10px;padding:8px 12px;font-size:.78rem;color:#5b7399}
+.ts-k b{font-size:1.25rem;color:#0b3d91}
+</style>"""
+
+
 @st.dialog("NOTIFIKASI STOK LABEL", width="large")
 def dlg_notif_stok():
     kontrol_jendela("inputlabel")
@@ -1757,6 +1857,23 @@ def dlg_notif_stok():
     if st.session_state.get("pf_toast"):
         st.toast(st.session_state.pop("pf_toast"), icon="✅")
     oleh = akses.pelaku()
+    mode = st.segmented_control("Notifikasi stok", ["Notifikasi", "Telusuri stok"], default="Notifikasi", key="nt_mode", label_visibility="collapsed") or "Notifikasi"
+    if mode == "Telusuri stok":
+        _telusuri(oleh)
+        return
+    fmin = _minus_hitung()
+    if fmin:
+        st.markdown(f"**STOK FOREMAN MINUS ({len(fmin)})**")
+        st.caption("Operator menerima / memakai label lebih banyak dari stok Foreman di sistem — berarti ada label masuk yang belum diinput. "
+                   "Buka Telusuri stok untuk melihat riwayatnya, lalu tambahkan stok masuk (packing, SK, atau gudang konsumen).")
+        for i, m in enumerate(fmin[:15]):
+            c = st.columns([1.1, 1, 3.6, 1.3], vertical_alignment="center")
+            c[0].markdown(f"**{html.escape(m['label'])}**")
+            c[1].markdown(f"<span style='color:#c00;font-weight:800'>−{m['minus']:,}</span>".replace(",", "."), unsafe_allow_html=True)
+            pen = "; ".join(f"{t[8:10]}/{t[5:7]} {n} → {stok.lok_nama(lk)} ({j})" for t, n, lk, j in m["penerima"]) or "-"
+            c[2].caption(f"{'Foreman SK' if m['dept'] == 'SK' else 'Foreman QC'} · minus sejak {m['sejak'][8:10]}/{m['sejak'][5:7]} · diterima: {pen}")
+            c[3].button("Telusuri", key=f"fm_ts_{i}", width="stretch", on_click=_ke_telusur, args=(m["label"], m["dept"]))
+        st.markdown("---")
     _matriks_sap(oleh)
     if st.session_state.get("ps_sel"):
         return
@@ -1770,7 +1887,7 @@ def dlg_notif_stok():
     pak = _pakai_hitung()
     daftar = _notif_hitung()
     if not daftar:
-        if not lapor and not pak:
+        if not lapor and not pak and not fmin:
             st.success("Tidak ada notifikasi stok yang perlu ditinjau. ✅")
         return
     if lapor or pak:
@@ -1813,7 +1930,7 @@ def _hub():
         t_op = t_op[0] if t_op else None
     except Exception:
         t_op = None
-    n_nt = len(_notif_hitung()) + len(_lapor_hitung()) + len(_pakai_hitung())
+    n_nt = len(_notif_hitung()) + len(_lapor_hitung()) + len(_pakai_hitung()) + len(_minus_hitung())
     ket_nt = f"{n_nt} perlu ditinjau" if n_nt else "Tidak ada"
     ket_op = f"Opname terakhir: {t_op[8:10]}/{t_op[5:7]}/{t_op[:4]}" if t_op else "Belum ada opname"
     MENU = {"afkir": ("INPUT LABEL AFKIR", "Catat label kotor per karyawan, pabrik, dan meja", "tag", _buka_jendela, "Fungsi", "Input harian"),

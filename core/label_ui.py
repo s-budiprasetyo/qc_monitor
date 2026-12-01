@@ -357,6 +357,14 @@ def form_terima(prn, nama, tgl, oleh, adm=False, kp="lt"):
     if sumber == "Foreman":
         st.markdown("<div class='ls-lbl'>STOK LABEL DI MEJA INI — isi kolom TERIMA</div>", unsafe_allow_html=True)
         baris = _tabel_terima_foreman(pabrik, meja, tgl, kp)
+        try:
+            sf = stok.stok_lokasi(stok.foreman_dept(stok.dept_pabrik(pabrik)))
+        except Exception:
+            sf = {}
+        for lb, n in baris:
+            if n > max(sf.get(lb, 0), 0):
+                st.warning(f"{lb}: stok Foreman di sistem hanya {_f(max(sf.get(lb, 0), 0))} pcs, sedangkan kamu menerima {_f(n)} pcs. "
+                           "Tetap bisa disimpan; Foreman akan mendapat notifikasi untuk memperbaiki stok (mungkin ada label masuk yang belum diinput).")
         for lb, n in baris:
             if tot_lama.get(lb):
                 st.caption(f"{lb}: sudah {_f(tot_lama[lb])} hari ini + baru {_f(n)} = **{_f(tot_lama[lb] + n)} pcs**")

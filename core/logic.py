@@ -251,6 +251,7 @@ def detail_hari(bulan, prn, tgl):
         ada = pd.notna(tg) and tg > 0
         baris.append(dict(type=r["type"], op=str(r["op"]), warna=kol(r, "Warna"), pabrik=kol(r, "Kode Pabrik"),
                           forming=kol(r, "Jenis Forming"), periksa=float(per) if pd.notna(per) else 0.0,
+                          bagus=float(pd.to_numeric(kol(r, "Total"), errors="coerce") or 0),
                           target=float(tg) if ada else None,
                           pct=float(per) / tg * 100 if ada and pd.notna(per) else None))
     baris.sort(key=lambda x: (x["type"], x["op"], x["warna"], x["pabrik"], x["forming"]))

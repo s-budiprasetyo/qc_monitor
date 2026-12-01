@@ -14,6 +14,7 @@ halaman = st.navigation(
     {"LABEL": [
         st.Page("halaman_lap_afkir.py", title="% Afkir Label", icon=":material/percent:", url_path="afkir", default=True),
         st.Page("halaman_lap_kotor.py", title="Label Afkir (pcs)", icon=":material/delete_sweep:", url_path="kotor"),
+        st.Page("halaman_lap_bodyproses.py", title="Afkir Body Proses", icon=":material/rule:", url_path="bodyproses"),
         st.Page("halaman_lap_stok.py", title="Stok Label", icon=":material/inventory_2:", url_path="stok"),
         st.Page("halaman_lap_pakai.py", title="Rekapan Pemakaian", icon=":material/summarize:", url_path="pemakaian"),
         st.Page("halaman_lap_kolab.py", title="Kolaborasi", icon=":material/join_inner:", url_path="kolaborasi"),

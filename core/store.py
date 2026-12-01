@@ -29,7 +29,7 @@ KOLOM = {
     # pemetaan type SAP (+warna) -> jenis label. jenis: utama | sni (label kedua, induk = label utamanya) | tanpa (tidak ada label)
     "label_type": ["kategori", "label", "jenis", "type_sap", "warna", "induk"],
     "label_warna": ["kode", "nama"],
-    "label_terima": ["tgl", "waktu", "label", "jumlah", "oleh", "dept"],  # dept: QC | SK (kosong = QC)
+    "label_terima": ["tgl", "waktu", "label", "jumlah", "oleh", "dept", "sumber", "catatan"],  # dept: QC | SK (kosong = QC)
     "label_distribusi": ["id", "tgl", "waktu", "dari", "ke", "label", "jumlah", "oleh", "ket"],  # pinjam/distribusi label antar foreman (QC <-> SK)  # label diterima dari packing (masuk stok QC)
     "label_hitung": ["tgl", "waktu", "label", "aktual", "sistem", "adjust", "oleh", "lokasi"],  # hitung stok aktual per lokasi (kosong/FOREMAN = stok utama, "Pabrik|meja"); adjust="ya" = jadi stok awal
     "label_meja": ["id", "tgl", "waktu", "prn", "nama", "pabrik", "meja", "label", "jumlah", "oleh"],  # label diterima operator dari foreman (masuk stok meja)
@@ -39,6 +39,7 @@ KOLOM = {
     "label_riwayat": ["waktu", "tgl", "oleh", "jenis", "kunci", "sebelum", "sesudah"],  # riwayat perubahan/hapus input label
     "label_lapor": ["id", "tgl", "waktu", "prn", "nama", "pabrik", "meja", "label", "sistem", "aktual", "catatan", "status", "oleh", "waktu_selesai"],  # laporan karyawan: stok meja tidak sama dengan sistem (menunggu dicek foreman)
     "label_pakaimeja": ["tgl", "prn", "label", "pabrik", "meja", "jumlah", "oleh", "waktu"],  # keputusan foreman/admin: pemakaian SAP (operator, hari, type) dipotong dari meja mana; satu (operator, hari, type) boleh dipecah ke beberapa meja (jumlah = pcs bagus di meja itu; kosong = semua)
+    "label_bagimeja": ["tgl", "prn", "label", "no", "pabrik", "meja", "jumlah", "oleh", "waktu"],  # karyawan membagi pcs bagus satu type ke beberapa meja (baris terakhir jumlah 0 = sisa)
     "label_periksameja": ["tgl", "prn", "label", "pabrik", "meja", "oleh", "waktu"],  # isian karyawan: type (label) yang diperiksa hari itu ada di meja mana (satu baris per operator, hari, type)
     "label_notif": ["id", "tgl", "oleh", "waktu", "status"],  # notifikasi stok minus yang diputuskan foreman (abaikan / disetujui)
     "operator": ["prn", "kode_opr", "oleh", "waktu"],  # Daftar Operator: siapa yang bisa dipilih di Monitoring Label
