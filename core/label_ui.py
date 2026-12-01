@@ -521,7 +521,7 @@ def form_pindahmeja(prn, nama, tgl, oleh, adm=False, kp="pm"):
                     st.markdown(f"<div class='pm-in'>terpakai <b>{pakai:,}</b> · tinggal di meja <b style='color:{'#b71c1c' if tinggal < 0 else '#7a5a00'}'>{tinggal:,}</b></div>".replace(",", "."),
                                 unsafe_allow_html=True)
                     if sisa > s0:
-                        st.caption(f"{lb}: sisa fisik lebih besar dari stok sistem — stok meja ini dikoreksi +{sisa - s0}.")
+                        st.caption(f"{lb}: sisa fisik lebih besar dari stok yang tercatat saat ini ({s0:,}). Pastikan angkanya benar; stok meja disesuaikan ke sisa fisik.".replace(",", "."))
                     baris.append((lb, sisa, bawa))
                     if bawa:
                         bawa_total[lb] = bawa

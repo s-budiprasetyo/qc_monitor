@@ -1013,6 +1013,7 @@ def _ledger(sampai, abaikan=None):
     data.muat(["label_terima", "label_distribusi", "label_meja", "label_pindah", "label_kosong", "label_hitung", "label_afkir", "label_pindahmeja", "label_pakaimeja",
                "karyawan", "alias"] + [f"hasil_{b}" for b in pd.period_range(MULAI[:7], sampai[:7], freq="M")])
     ev = []  # (tgl, urutan, jenis, lokasi, label, nilai)
+    wkt = defaultdict(list)  # (tgl, lokasi, label) -> [(jam, +/-n)] label masuk/keluar meja dengan jamnya (untuk menghitung stok saat operator pindah meja)
     sore_ = set()  # (prn, tgl) karyawan shift C: label yang masuk / pindah di hari itu terjadi SETELAH hasil hitung aktual (stok akhir shift B)
     for b_ in pd.period_range(MULAI[:7], sampai[:7], freq="M"):
         sore_ |= laporan.shift_sore(str(b_))
@@ -1029,12 +1030,15 @@ def _ledger(sampai, abaikan=None):
         u = o1(r.prn, r.tgl)
         ev.append((r.tgl, u, "tambah", foreman_dept(dept_pabrik(r.pabrik)), r.label, -n, ("KIRIM_MEJA", r.oleh, f"keluar ke {lok_nama(lok(r.pabrik, str(r.meja)))} ({r.nama})")))
         ev.append((r.tgl, u, "tambah", lok(r.pabrik, str(r.meja)), r.label, n, ("TERIMA_MEJA", r.nama or r.oleh, "label diterima di meja")))
+        wkt[(r.tgl, lok(r.pabrik, str(r.meja)), r.label)].append((str(r.waktu)[-8:], n))
     for r in data.baca("label_pindah").itertuples():
         n = _int(r.jumlah)
         ke = foreman_dept(dept_pabrik(r.dari_pabrik)) if not r.ke_pabrik else lok(r.ke_pabrik, str(r.ke_meja))
         u = o1(getattr(r, "prn", ""), r.tgl)
         ev.append((r.tgl, u, "tambah", lok(r.dari_pabrik, str(r.dari_meja)), r.label, -n, ("PINDAH_KELUAR", r.oleh, f"dipindah ke {lok_nama(ke)}")))
         ev.append((r.tgl, u, "tambah", ke, r.label, n, ("PINDAH_MASUK", r.oleh, f"dipindah dari {lok_nama(lok(r.dari_pabrik, str(r.dari_meja)))}")))
+        wkt[(r.tgl, lok(r.dari_pabrik, str(r.dari_meja)), r.label)].append((str(r.waktu)[-8:], -n))
+        wkt[(r.tgl, ke, r.label)].append((str(r.waktu)[-8:], n))
     for r in data.baca("label_kosong").itertuples():
         ev.append((r.tgl, 0, "reset", r.pabrik, "", 0, ("RESET", getattr(r, "oleh", ""), "meja dikosongkan")))
     h = data.baca("label_hitung")
@@ -1068,11 +1072,13 @@ def _ledger(sampai, abaikan=None):
         u2 = SORE if (str(r.prn), r.tgl) in sore_ else 2
         used, bawa, kor = _int(r.bagus), _int(getattr(r, "bawa", 0)), _int(getattr(r, "koreksi", 0))
         if used:
-            ev.append((r.tgl, u2, "tambah", dari, r.label, -used, ("PM_PAKAI", r.nama, "pcs bagus di meja lama (pindah meja)")))
+            ev.append((r.tgl, u2, "tambah", dari, r.label, -used, ("PM_PAKAI", r.nama, "pcs bagus di meja lama (pindah meja)", str(r.prn))))
             pakai[(r.prn, r.tgl, r.label)] += used
-        if kor:
-            ev.append((r.tgl, u2, "tambah", dari, r.label, kor, ("PM_KOREKSI", r.nama, "koreksi sisa fisik saat pindah meja")))
+        # koreksi dihitung ULANG di _selesaikan_pm (stok sistem saat itu bisa sudah berubah sejak operator mengisi); di sini hanya penanda dengan sisa fisik & jam
+        ev.append((r.tgl, u2, "tambah", dari, r.label, 0, ("PM_KOREKSI", r.nama, "koreksi sisa fisik saat pindah meja", str(r.prn), _int(getattr(r, "sisa", 0)), str(r.waktu)[-8:])))
         if bawa:
+            wkt[(r.tgl, dari, r.label)].append((str(r.waktu)[-8:], -bawa))
+            wkt[(r.tgl, ke, r.label)].append((str(r.waktu)[-8:], bawa))
             ev.append((r.tgl, u2, "tambah", dari, r.label, -bawa, ("PM_KELUAR", r.nama, f"dibawa ke {lok_nama(ke)}")))
             ev.append((r.tgl, u2, "tambah", ke, r.label, bawa, ("PM_MASUK", r.nama, f"dibawa dari {lok_nama(dari)}")))
     # Pemakaian SAP (pcs bagus + afkir proses) per (operator, hari, type): meja ditentukan berurutan —
@@ -1150,8 +1156,37 @@ def _ledger(sampai, abaikan=None):
     tanpa = pd.DataFrame(tanpa, columns=["tgl", "prn", "nama", "label", "n"])
     tanpa.attrs["auto"] = auto
     ev.sort(key=lambda e: (e[0], e[1]))
+    ev = _selesaikan_pm(ev, wkt)
     ev = _sapu_sk(ev)
     return ev, tanpa
+
+
+def _selesaikan_pm(ev, wkt):
+    """Koreksi pindah meja = sisa fisik yang diisi operator - (stok meja itu saat ia pindah + pergerakannya sendiri di meja itu).
+    Stok saat pindah = saldo awal hari + label masuk/keluar yang jamnya <= jam pindah (label yang datang SESUDAH operator pergi tidak dihitung).
+    Dihitung ulang tiap kali, jadi koreksi/stok yang diubah foreman setelah operator mengisi tetap konsisten. Bisa plus (fisik lebih banyak) atau minus."""
+    if not any(e[2] == "tambah" and e[6:] and e[6][0] == "PM_KOREKSI" and e[5] == 0 and len(e[6]) >= 6 for e in ev):
+        return ev
+    sendiri = defaultdict(int)  # (tgl, lokasi, label, prn) -> pemakaian operator itu di meja tsb (SAP + pcs bagus pindah meja)
+    for e in ev:
+        if e[2] == "tambah" and e[6:] and e[6][0] in ("SAP", "PM_PAKAI") and len(e[6]) > 3:
+            sendiri[(e[0], e[3], e[4], str(e[6][3]))] += e[5]
+    sal, sal0, tgl_, out = defaultdict(int), {}, None, []
+    for e in ev:
+        if e[0] != tgl_:
+            tgl_, sal0 = e[0], dict(sal)
+        if e[2] == "tambah" and e[6:] and e[6][0] == "PM_KOREKSI" and e[5] == 0 and len(e[6]) >= 6:
+            _tg, o, _j, lk, lb, _v, k = e[:7]
+            _kat, nm, info, prn, sisa, jam = k[:6]
+            pre = sal0.get((lk, lb), 0) + sum(n for w, n in wkt.get((_tg, lk, lb), []) if w <= jam)
+            kor = int(sisa - pre - sendiri.get((_tg, lk, lb, prn), 0))
+            if kor:
+                e = (_tg, o, "tambah", lk, lb, kor, ("PM_KOREKSI", nm, info))
+            else:
+                continue
+        out.append(e)
+        _terap(sal, e[2], e[3], e[4], e[5])
+    return out
 
 
 SORE = 3.5  # urutan kejadian shift sore: SETELAH hasil hitung aktual (ADJUST = stok akhir shift B / pagi)

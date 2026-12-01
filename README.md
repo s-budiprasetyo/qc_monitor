@@ -338,3 +338,7 @@ Jadwal Kerja (upload QC/SK + Setting Manual), Absensi, Lembur, tampilan admin ba
 - Dialog Stok Label Meja (shift B dan C) kini punya kolom **KOREKSI** (sebelumnya tersembunyi sehingga STOK AKHIR tampak tak sesuai: 87 − 94 ≠ 61).
 - Expander "Telusuri semua kejadian meja ini hari ini": semua kejadian meja itu (urut waktu) + saldo berjalan per type (`stok.kejadian_meja`).
 - Sumber koreksi: ADJUST/opname (SET), koreksi sisa fisik saat Pindah Meja (PM_KOREKSI), RESET.
+
+## Tahap 11w — Koreksi Pindah Meja dihitung ulang (bug stok SNI Meja 9, 30-11)
+- Sebab: `koreksi`/`bagus` pada isian Pindah Meja disimpan sebagai "foto" stok saat operator mengisi. Bila stok berubah sesudahnya (label masuk, koreksi foreman), angka tersimpan basi (mis. SNI +68 padahal sisa fisik 74 = stok 87 − 13).
+- Kini koreksi dihitung ulang di ledger (`_selesaikan_pm`): sisa fisik − (saldo awal hari + label masuk/keluar yang jamnya ≤ jam pindah + pemakaian operator itu di meja tsb). Label yang datang SESUDAH operator pergi tidak ikut. Bisa plus atau minus. Nilai `koreksi` di Sheet diabaikan.
