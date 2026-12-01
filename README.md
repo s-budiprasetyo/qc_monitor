@@ -321,3 +321,10 @@ Jadwal Kerja (upload QC/SK + Setting Manual), Absensi, Lembur, tampilan admin ba
 - Unduh Excel AFKIR LABEL kini sama dengan tampilan layar (kosong bila 0).
 - % AFKIR LABEL: tombol baru "Tampilan tabel ini (sama dengan layar)" (nama x tanggal, RATA RATA, persen berwarna hijau/merah). Tombol unduh CSV bawaan tabel disembunyikan di kedua halaman.
 - Menu "Afkir Kotor (pcs)" diganti nama menjadi "Label Afkir (pcs)" (alamat halaman tetap /kotor).
+
+## Tahap 11t — Meja pemeriksaan per type (diisi karyawan)
+- Dialog Hasil Kerja (halaman utama): kolom baru **PABRIK MEJA** dan **MEJA** per type OP100; merah "belum diisi" bila kosong (mulai 2026-12-01, env `QC_MULAI_PERIKSA`).
+- Di bawah tabel: isian pabrik + meja per type, satu tombol SIMPAN. Hanya pemilik (login) atau admin; karyawan sampai 7 hari ke belakang, admin bebas.
+- Dasar pemotongan stok meja: keputusan Foreman > isian karyawan > alamat input label hari itu > otomatis. Label pasangan (SNI/CE7) ikut meja yang sama.
+- Foreman: matriks Pemakaian SAP menandai sel kuning = meja pemeriksaan belum diisi.
+- Google Sheet: tab baru `label_periksameja` (header: tgl, prn, label, pabrik, meja, oleh, waktu); `label_pakaimeja` perlu kolom `jumlah`.

@@ -1657,11 +1657,12 @@ def _matriks_sap(oleh):
                 if s_ and t_[8:] in o.columns and d_.iloc[i][t_[8:]]:
                     o.iloc[i, o.columns.get_loc(t_[8:])] = {"perlu": "background-color:#fde2e0;color:#b3261e;font-weight:800",
                                                             "kurang": "background-color:#fde2e0;color:#b3261e;font-weight:800",
-                                                            "putus": "background-color:#e8f0fe;color:#0b3d91;font-weight:800"}[s_]
+                                                            "putus": "background-color:#e8f0fe;color:#0b3d91;font-weight:800",
+                                                            "belum": "background-color:#fff4d6;color:#8a5a00;font-weight:800"}[s_]
         return o
     n_cek = sum(1 for k_, v_ in pen.items() if v_ in ("perlu", "kurang") and k_[1][:7] == bln)
     st.caption("Angka = total pcs bagus SAP (OP100) hari itu. **Klik angka** untuk melihat rincian type dan mengatur meja pemakaiannya. "
-               "Merah = mejanya perlu dicek (tidak pasti / stok meja kurang); biru = sudah diputuskan Foreman; ⇄ = karyawan sudah mencatat Pindah Meja sendiri."
+               "Merah = mejanya perlu dicek (tidak pasti / stok meja kurang); biru = sudah diputuskan Foreman; kuning = karyawan belum mengisi meja pemeriksaan; ⇄ = karyawan sudah mencatat Pindah Meja sendiri."
                + (f" **{n_cek} perlu dicek.**" if n_cek else ""))
     cfg = {"NAMA": st.column_config.TextColumn("NAMA", pinned=True, width="medium")}
     cfg.update({t_[8:]: st.column_config.TextColumn(t_[8:], width=58, alignment="right") for t_ in hari})

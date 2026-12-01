@@ -1083,6 +1083,13 @@ def _ledger(sampai, abaikan=None):
         for r in pk.sort_values("waktu").itertuples():
             n_ = _int(getattr(r, "jumlah", 0))
             putus.setdefault((str(r.prn), r.tgl, r.label), []).append((lok(r.pabrik, str(r.meja)), n_ if n_ > 0 else None))
+    pm_ = data.baca("label_periksameja")  # isian karyawan (di bawah keputusan foreman, di atas alamat input label)
+    if len(pm_):
+        for r in pm_.sort_values("waktu").itertuples():
+            k_ = (str(r.prn), r.tgl, r.label)
+            if k_ not in putus:
+                putus[k_] = [(lok(r.pabrik, str(r.meja)), None)]
+    if putus:
         bg_pem = {(str(r.prn), r.tgl, r.label): _int(r.bagus) for r in pem.itertuples()}
         for (p_, t_, l_), dec in list(putus.items()):  # pasangan label (SNI, CE7) ikut dipotong dari meja yang sama dengan label induknya
             for q_ in laporan.pasangan(l_)[1:]:
@@ -1304,6 +1311,38 @@ def pakai_hapus(tgl, prn, label_, oleh):
     _bersih()
 
 
+MULAI_PERIKSA = os.environ.get("QC_MULAI_PERIKSA", "2026-12-01")  # sejak tanggal ini karyawan wajib mengisi meja pemeriksaan per type
+HARI_PERIKSA = 7  # karyawan boleh mengisi / mengubah sampai sekian hari ke belakang (admin: bebas)
+
+
+def periksa_meja(prn, tgl):
+    """{label: (pabrik, meja)} isian karyawan untuk satu hari."""
+    d = data.baca("label_periksameja")
+    if d.empty:
+        return {}
+    d = d[(d["prn"].astype(str) == str(prn)) & (d["tgl"] == tgl)]
+    return {r.label: (r.pabrik, str(r.meja)) for r in d.sort_values("waktu").itertuples()}
+
+
+def periksa_simpan(tgl, prn, isi, oleh):
+    """isi = {label: (pabrik, meja)}. Menggantikan isian sebelumnya untuk label yang sama. Perubahan tercatat di riwayat."""
+    if not isi:
+        return "Tidak ada yang disimpan."
+    for lb, (pb, mj) in isi.items():
+        if not pb or not mj:
+            return f"Lengkapi pabrik dan meja untuk {lb}."
+    lama = periksa_meja(prn, tgl)
+    waktu = _waktu()
+    baris = [{"tgl": tgl, "prn": str(prn), "label": lb, "pabrik": pb, "meja": str(mj), "oleh": oleh, "waktu": waktu} for lb, (pb, mj) in isi.items()]
+    data.upsert("label_periksameja", pd.DataFrame(baris, columns=["tgl", "prn", "label", "pabrik", "meja", "oleh", "waktu"]), ["tgl", "prn", "label"])
+    for lb, (pb, mj) in isi.items():
+        if lama.get(lb) and lama[lb] != (pb, str(mj)):
+            catat_riwayat("ubah meja pemeriksaan", f"{tgl}|{prn}|{lb}", lok(*lama[lb]), lok(pb, str(mj)), oleh, tgl)
+    data.catat_update("STOK LABEL")
+    _bersih()
+    return None
+
+
 def pakai_matriks(bulan):
     """Pcs bagus SAP (OP100) per karyawan x tanggal untuk satu bulan (mulai MULAI) + penanda sel: {(prn, tgl): 'perlu' | 'kurang' | 'putus'}.
     Return (DataFrame[prn, nama, bagian, tgl, bagus], penanda)."""
@@ -1321,6 +1360,13 @@ def pakai_matriks(bulan):
         k = (str(a["prn"]), a["tgl"])
         if s_ and urut[s_] > urut.get(pen.get(k, ""), 0):
             pen[k] = s_
+    if bulan + "-31" >= MULAI_PERIKSA:  # meja pemeriksaan wajib diisi karyawan: tandai hari yang belum
+        pk_ = data.baca("label_periksameja")
+        ada = {(str(r.prn), r.tgl, r.label) for r in pk_.itertuples()} if len(pk_) else set()
+        for r in b[b["tgl"] >= MULAI_PERIKSA].itertuples():
+            k = (str(r.prn), r.tgl)
+            if (str(r.prn), r.tgl, r.label) not in ada and not pen.get(k):
+                pen[k] = "belum"
     return g, pen
 
 
@@ -1389,11 +1435,12 @@ def pakai_rinci(prn, tgl):
     putus = set()
     if len(pk):
         putus = set(pk[(pk["tgl"] == tgl) & (pk["prn"].astype(str) == prn)]["label"])
+    emp = periksa_meja(prn, tgl)
     peta = _peta_meja()
     out = []
     for lb, g in grup.items():
         seg = [(l_, n_) for l_, n_ in pakai.get(lb, {}).items() if n_]
-        sumber = "keputusan foreman" if lb in putus else ("input karyawan" if peta.get((prn, tgl)) and all(l_ == peta.get((prn, tgl)) for l_, _n in seg) else "otomatis sistem")
+        sumber = "keputusan foreman" if lb in putus else "isian karyawan" if lb in emp else ("input karyawan" if peta.get((prn, tgl)) and all(l_ == peta.get((prn, tgl)) for l_, _n in seg) else "otomatis sistem")
         out.append({**g, "tipe": ", ".join(g["tipe"]), "warna": ", ".join(g["warna"]), "pabrik": ", ".join(g["pabrik"]), "forming": ", ".join(g["forming"]),
                     "pm": pm.get(lb, []), "segmen": seg, "sumber": sumber, "putus": lb in putus})
     return sorted(out, key=lambda x: x["label"])

@@ -9,9 +9,9 @@ import pandas as pd
 import time
 import streamlit as st
 
-from datetime import datetime
+from datetime import date, datetime
 
-from core import akses, data, label_ui, logic, parsers, stok
+from core import akses, data, label, label_ui, logic, parsers, stok
 from core.bulan import pilih_bulan
 from core.tabel import tabel
 from core.grafik import KELAS, data_grafik, grafik, kelas_anggota
@@ -299,16 +299,73 @@ def dlg_hari(bln, prn, tgl):
             st.info("Pindah meja hanya bisa dicatat oleh pemilik nama ini (login) atau admin.")
 
 
+def _isi_meja_periksa(prn, tgl, rinci, saved, wajib):
+    """Karyawan mengisi meja (pabrik + nomor) tempat tiap type OP100 diperiksa. Dasar aplikasi mengurangi stok meja yang benar."""
+    lbs = _label_op100(rinci)
+    if not lbs:
+        return
+    hari_lalu = (label.hari_ini() - date.fromisoformat(tgl)).days
+    adm = bool(st.session_state.get("adm"))
+    if not boleh(prn) or (hari_lalu > stok.HARI_PERIKSA and not adm):
+        if wajib and not all(lb in saved for lb in lbs):
+            st.caption("Meja pemeriksaan belum diisi. " + ("Hanya pemilik nama ini (login) atau admin yang bisa mengisi." if not boleh(prn)
+                                                          else f"Sudah lewat {stok.HARI_PERIKSA} hari, hubungi admin."))
+        return
+    st.markdown("**MEJA PEMERIKSAAN PER TYPE**" + (" <span style='color:#c00000;font-size:12px;font-weight:800'>wajib diisi</span>" if wajib else ""), unsafe_allow_html=True)
+    st.caption("Pilih pabrik dan meja tempat kamu memeriksa tiap type. Aplikasi memakai ini untuk mengurangi stok label di meja yang benar. "
+               "Pindah meja pada type yang sama: isi meja terakhir di sini, dan catat meja sebelumnya di tab PINDAH MEJA.")
+    pilih = {}
+    for lb, nm in lbs.items():
+        with st.container(border=True, key=f"pmp_{prn}_{tgl}_{lb}"):
+            kp = f"pmp_{prn}_{tgl}_{lb}"
+            pilih[lb] = label_ui.pilih_meja(kp, f"{lb} ({nm})", prn, tgl, wajib=True, bawaan=saved.get(lb))
+    lengkap = all(p and m for p, m in pilih.values())
+    if st.button("SIMPAN MEJA PEMERIKSAAN", type="primary", width="stretch", key=f"pmp_simpan_{prn}_{tgl}", disabled=not lengkap):
+        g = stok.periksa_simpan(tgl, prn, {lb: (p, m) for lb, (p, m) in pilih.items()}, _oleh())
+        if g:
+            st.error(g)
+        else:
+            st.toast("Meja pemeriksaan tersimpan.", icon="✅")
+            st.rerun(scope="fragment")
+    if not lengkap:
+        st.caption("Lengkapi pabrik dan meja semua type, lalu tekan simpan.")
+
+
+def _label_op100(rinci):
+    """{label: 'TYPE WARNA'} untuk baris OP100 yang memakai label (urut sesuai tabel)."""
+    out = {}
+    tb = label.jenis_tabel()
+    for r in rinci:
+        if str(r["op"]).strip() != "100":
+            continue
+        lb, _ada = label.label_untuk_sap(r["type"], r["warna"], tb)
+        if lb and lb not in out:
+            out[lb] = f"{r['type']} {r['warna']}".strip()
+    return out
+
+
 def _isi_hasil(bln, prn, tgl):
     rinci, total = logic.detail_hari(bln, prn, tgl)
-    h = "<div style='overflow-x:auto'><table class='d'><tr><th>TYPE</th><th>WARNA</th><th>PABRIK</th><th>FORMING</th><th>OPERATION</th><th>PERIKSA</th><th>TARGET</th><th>% HASIL KERJA</th></tr>"
+    saved = stok.periksa_meja(prn, tgl)
+    wajib = tgl >= stok.MULAI_PERIKSA
+    tb = label.jenis_tabel()
+    h = ("<div style='overflow-x:auto'><table class='d'><tr><th>TYPE</th><th>WARNA</th><th>PABRIK</th><th>FORMING</th><th>OPERATION</th><th>PERIKSA</th><th>TARGET</th>"
+         "<th>% HASIL KERJA</th><th>PABRIK MEJA</th><th>MEJA</th></tr>")
     for r in rinci:
+        lb = label.label_untuk_sap(r["type"], r["warna"], tb)[0] if str(r["op"]).strip() == "100" else ""
+        if lb and lb in saved:
+            pm_, mj_ = html.escape(saved[lb][0]), html.escape(saved[lb][1])
+        elif lb and wajib:
+            pm_ = mj_ = "<span style='color:#c00000;font-weight:800'>belum diisi</span>"
+        else:
+            pm_ = mj_ = "-"
         h += (f"<tr><td class='l'>{html.escape(r['type'])}</td><td>{html.escape(r['warna']) or '-'}</td>"
               f"<td>{html.escape(r['pabrik']) or '-'}</td><td>{html.escape(r['forming']) or '-'}</td><td>OP{html.escape(r['op'])}</td><td>{angka(r['periksa'])}</td>"
               f"<td>{angka(r['target']) if r['target'] else '-'}</td>"
-              f"<td>{kotak(r['pct'], 1) if r['pct'] is not None else '-'}</td></tr>")
-    h += f"<tr class='tot'><td colspan='7' class='l'>% TOTAL</td><td>{kotak(total, 1) if total is not None else '-'}</td></tr></table></div>"
+              f"<td>{kotak(r['pct'], 1) if r['pct'] is not None else '-'}</td><td>{pm_}</td><td>{mj_}</td></tr>")
+    h += f"<tr class='tot'><td colspan='7' class='l'>% TOTAL</td><td>{kotak(total, 1) if total is not None else '-'}</td><td></td><td></td></tr></table></div>"
     st.markdown(f"<div class='sx'>{h}</div>", unsafe_allow_html=True)
+    _isi_meja_periksa(prn, tgl, rinci, saved, wajib)
     ada = data.pengajuan_ada(prn, tgl)
     if ada:
         st.markdown("**ALASAN TIDAK TARGET YANG SUDAH DIAJUKAN**")
