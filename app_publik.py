@@ -315,7 +315,7 @@ def _label_op100(rinci):
 _CSS_HK = """<style>
 .st-key-hk{overflow-x:auto;padding-bottom:4px}
 .st-key-hk [data-testid=stVerticalBlock]{gap:0!important}
-.st-key-hk>[data-testid=stVerticalBlock]{min-width:860px}
+.st-key-hk [data-testid=stHorizontalBlock]{min-width:860px}
 .st-key-hk [data-testid=stMarkdownContainer]{margin:0!important}
 .st-key-hk [data-testid=stMarkdownContainer] p{margin:0!important;padding:0!important}
 .st-key-hk [data-testid=stHorizontalBlock]{gap:0!important;flex-wrap:nowrap!important;align-items:stretch}

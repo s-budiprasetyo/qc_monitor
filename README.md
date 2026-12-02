@@ -349,3 +349,13 @@ Jadwal Kerja (upload QC/SK + Setting Manual), Absensi, Lembur, tampilan admin ba
 - **Telusuri stok** (Notifikasi → Telusuri stok): pilih pabrik/wilayah + type → urutan tanggal: stok awal, masuk, keluar, meja/penerima, sisa di meja, saldo akhir, dan tanggal type habis (`stok.telusur`). **Tambah stok masuk**: sumber Packing / SK / Gudang konsumen, masuk ke Foreman terpilih (`stok.stok_masuk_simpan`; `label_terima` kini punya kolom `sumber`, `catatan`).
 - **Laporan Afkir Body Proses** (`halaman_lap_bodyproses.py`, menu Laporan): karyawan × tanggal 1–31 + TOTAL; Operation berurutan 105 Perbaikan, 110 Gerinda, 115 Cek Ulang, 120 TAP, 107 Settingan; pilihan Gabungan atau per OP; QC lalu QC SK dengan subtotal; klik angka → rincian OP, type, jumlah, jenis afkir (mis. YB(13)); unduh Excel.
 - Sheet yang perlu disiapkan: tab baru `label_bagimeja`; kolom baru `sumber`, `catatan` di `label_terima`.
+
+## Tahap 11y — Laporan Afkir Body Proses: kelompok per Operation, QC/SK menurut jadwal
+- Baris dikelompokkan: bagian (QC lalu SK) → Operation utama orang itu di SAP (105 Perbaikan, 110 Gerinda, 115 Cek Ulang, 120 TAP, 107 Settingan; dipilih dari Operation yang paling sering dikerjakan bulan itu) → nama A-Z. Tiap kelompok punya baris judul biru.
+- QC/SK kini mengikuti tabel `bagian` (dari file jadwal kerja, via `logic.info_karyawan`); bila orang belum ada di jadwal, dipakai grup SAP yang paling sering. Sebelumnya: SK bila ada satu baris SAP bergrup SK (membuat orang QC seperti Pandu masuk SK).
+
+## Tahap 11z — Telusuri stok model tabel + perbaikan tampilan HP
+- **Notifikasi → Telusuri stok**: tabel baru (`stok.telusur_tabel`), satu baris per transaksi / per meja per shift, DIURUT MENURUT JAM transaksi dalam sehari (Packing / SK / keluar ke SK bisa di mana saja). Kolom: TANGGAL, JAM, STOK AWAL FOREMAN, SUMBER IN (Packing / SK-QC / Meja / Koreksi), IN, KELUAR (meja tujuan, atau "→ SK"), MEJA, STOK AWAL MEJA (otomatis = sisa meja sebelumnya), SAP, AFKIR, PINDAH / KOREKSI, SISA MEJA, SISA TERAKHIR (= Foreman + semua meja), SHIFT, OPERATOR, KETERANGAN. Baris RINGKAS per tanggal. Merah = sisa meja minus, oranye = stok Foreman minus saat keluar tercatat; baris sesudah minus tetap tampil (tanpa tombol penutup).
+- Jam diambil dari jam input terima label / distribusi / pindah label / pindah meja / ADJUST (kejadian ledger kini membawa penanda jam `@HH:MM`). Pemakaian SAP & afkir tidak punya jam → memakai jam awal shift (B 07:00, C 13:00) bertanda ~.
+- Tambah stok masuk: sumber Packing atau Dari SK/QC (Gudang konsumen dihapus). `label_terima.sumber/catatan` tampil di keterangan.
+- Hasil Kerja di HP: tiap baris tabel kini selebar minimal 860 px dan bisa digeser ke samping (sebelumnya kolom menumpuk).

@@ -43,28 +43,38 @@ def _f(v):
 
 @st.cache_data(ttl=60, show_spinner=False)
 def _muat(b):
-    """Satu baris per baris SAP (OP 105/110/115/120/107) yang punya afkir: prn/nama, bagian, tgl, op, type, jenis_afkir{kode: jumlah}, total."""
+    """(baris afkir, op_utama, bagian). op_utama = Operation yang paling sering dikerjakan orang itu di SAP bulan itu (menentukan kelompoknya);
+    bagian = QC / QC SK menurut file jadwal kerja (tabel bagian); bila belum ada di jadwal, memakai grup SAP."""
     h = logic.hasil_bulan(b)
-    kosong = pd.DataFrame(columns=["key", "nama", "bagian", "tgl", "op", "type", "jenis", "total"])
+    kosong = pd.DataFrame(columns=["key", "nama", "tgl", "op", "type", "jenis", "total"])
     if h.empty:
-        return kosong
+        return kosong, {}, {}
     h = h[h["op"].astype(str).str.strip().isin(NOP)].copy()
+    h["op"] = h["op"].astype(str).str.strip()
+    h["key"] = h["prn"].where(h["prn"].notna(), h["nama_sap"]).astype(str)
+    h["nama"] = h["nama_sap"].astype(str).str.strip()
     kol = {}
     for c in h.columns:
         m = re.match(r"^SAP \| Afkir \(([^)]+)\)", str(c).strip())
         if m and not str(c).strip().endswith("- Total"):
             kol[c] = m.group(1).strip()
     if h.empty or not kol:
-        return kosong
+        return kosong, {}, {}
+    cnt = h.groupby(["key", "op"]).size().reset_index(name="n")
+    cnt["_u"] = cnt["op"].map(lambda o: [x for x, _ in OPS].index(o))
+    utama = dict(zip(*[cnt.sort_values(["key", "n", "_u"], ascending=[True, False, True]).drop_duplicates("key")[c] for c in ("key", "op")]))
+    try:
+        ik = logic.info_karyawan()
+        jad = {str(p_): bg for p_, bg in zip(ik["prn"], ik["bagian"]) if bg in URUT_BAGIAN}
+    except Exception:
+        jad = {}
+    sap_bg = h.groupby("key")["grup"].agg(lambda x: "QC SK" if (x == "SK").sum() > (x != "SK").sum() else "QC").to_dict()
+    bagian = {k_: jad.get(k_, sap_bg.get(k_, "QC")) for k_ in utama}
     num = pd.DataFrame({c: pd.to_numeric(h[c], errors="coerce").fillna(0) for c in kol})
     h["total"] = num.sum(axis=1).astype(int)
     h["jenis"] = [{kol[c]: int(v) for c, v in r.items() if v > 0} for r in num.to_dict("records")]
-    h = h[h["total"] > 0].copy()
-    h["op"] = h["op"].astype(str).str.strip()
-    h["key"] = h["prn"].where(h["prn"].notna(), h["nama_sap"]).astype(str)
-    h["nama"] = h["nama_sap"].astype(str)
-    h["bagian"] = h["grup"].map(lambda x: "QC SK" if x == "SK" else "QC")
-    return h[["key", "nama", "bagian", "tgl", "op", "type", "jenis", "total"]]
+    h = h[h["total"] > 0]
+    return h[["key", "nama", "tgl", "op", "type", "jenis", "total"]].copy(), utama, bagian
 
 
 def _jenis_teks(daftar):
@@ -75,37 +85,48 @@ def _jenis_teks(daftar):
     return ", ".join(f"{k}({v})" for k, v in sorted(t.items(), key=lambda kv: (-kv[1], kv[0])))
 
 
-df = _muat(bulan)
+df, OP_UTAMA, BAGIAN = _muat(bulan)
+df = df.assign(bagian=df["key"].map(BAGIAN).fillna("QC"))
 d = df if op_pilih is None else df[df["op"] == op_pilih]
 if d.empty:
     st.info("Belum ada afkir body proses untuk pilihan ini.")
     st.stop()
 jml = calendar.monthrange(int(bulan[:4]), int(bulan[5:]))[1]
 orang = d.drop_duplicates("key")[["key", "nama", "bagian"]].copy()
+orang["op_u"] = orang["key"].map(OP_UTAMA).fillna("107")
 orang["_b"] = orang["bagian"].map(lambda x: URUT_BAGIAN.index(x) if x in URUT_BAGIAN else 9)
-orang = orang.sort_values(["_b", "nama"])
+orang["_o"] = orang["op_u"].map(lambda o: [x for x, _ in OPS].index(o))
+orang = orang.sort_values(["_b", "_o", "nama"])
 pv = d.pivot_table(index="key", columns="tgl", values="total", aggfunc="sum", fill_value=0)
 bagian_ada = [b_ for b_ in URUT_BAGIAN if b_ in set(orang["bagian"])]
 kunci, nama_baris, rows = [], [], {}
+nol = [0] * jml
 for b_ in bagian_ada:
     ks = []
-    for r in orang[orang["bagian"] == b_].itertuples():
-        kunci.append(r.key)
-        nama_baris.append(r.nama)
-        ks.append(r.key)
-        rows[r.key] = [int(pv.loc[r.key].get(f"{bulan}-{i:02d}", 0)) if r.key in pv.index else 0 for i in range(1, jml + 1)]
+    for o_, n_o in OPS:
+        grp = orang[(orang["bagian"] == b_) & (orang["op_u"] == o_)]
+        if grp.empty:
+            continue
+        kunci.append(f"HDR|{b_}|{o_}")
+        nama_baris.append(f"{b_} · {o_} {n_o.upper()}")
+        rows[kunci[-1]] = nol
+        for r in grp.itertuples():
+            kunci.append(r.key)
+            nama_baris.append(r.nama)
+            ks.append(r.key)
+            rows[r.key] = [int(pv.loc[r.key].get(f"{bulan}-{i:02d}", 0)) if r.key in pv.index else 0 for i in range(1, jml + 1)]
     if len(bagian_ada) > 1:
         kunci.append(f"SUB|{b_}")
         nama_baris.append(f"TOTAL {b_}")
         rows[f"SUB|{b_}"] = [sum(rows[k][i] for k in ks) for i in range(jml)]
 kunci.append("TOTAL")
 nama_baris.append("TOTAL")
-rows["TOTAL"] = [sum(rows[k][i] for k in kunci if k not in ("TOTAL",) and not k.startswith("SUB|")) for i in range(jml)]
+rows["TOTAL"] = [sum(v[i] for k, v in rows.items() if not k.startswith(("SUB|", "HDR|"))) for i in range(jml)]
 angka = pd.DataFrame({str(i + 1): [rows[k][i] for k in kunci] for i in range(jml)}, index=kunci)
 angka["TOTAL"] = angka.sum(axis=1)
 tam = angka.map(lambda v: "" if v == 0 else _f(v))
 tam.insert(0, "KARYAWAN", nama_baris)
-st.caption("Kolom = tanggal kerja. Angka bisa diklik; kolom TOTAL = jumlah sebulan. Urutan: QC lalu SK, nama A-Z. "
+st.caption("Kolom = tanggal kerja. Angka bisa diklik; kolom TOTAL = jumlah sebulan. Urutan: QC lalu SK; di tiap bagian dikelompokkan menurut Operation utama di SAP (105 Perbaikan, 110 Gerinda, 115 Cek Ulang, 120 TAP, 107 Settingan), nama A-Z. QC/SK menurut jadwal kerja. "
            "Afkir dihitung dari data SAP (jumlah semua jenis afkir pada baris operation tersebut).")
 
 
@@ -116,6 +137,8 @@ def _gaya(x):
     for i, k_ in enumerate(kunci):
         if k_ == "TOTAL" or k_.startswith("SUB|"):
             g.iloc[i, :] = "font-weight:800;background-color:#eef4ff"
+        elif k_.startswith("HDR|"):
+            g.iloc[i, :] = "font-weight:800;color:#fff;background-color:#5b7fc7"
     return g
 
 
@@ -172,7 +195,7 @@ sel = (ev.selection.cells if ev and ev.selection else None) or []
 if sel:
     bar, nm = sel[0]
     kn = kunci[int(bar)] if bar is not None and int(bar) < len(kunci) else None
-    if kn and nm != "KARYAWAN" and nm in angka.columns and int(angka.loc[kn, nm]) > 0:  # sel kosong tidak membuka apa-apa
+    if kn and not kn.startswith("HDR|") and nm != "KARYAWAN" and nm in angka.columns and int(angka.loc[kn, nm]) > 0:  # sel kosong tidak membuka apa-apa
         tg = None if nm == "TOTAL" else f"{bulan}-{int(nm):02d}"
         tanda = (bulan, pil, kn, tg)
         if st.session_state.get("bp_buka") != tanda:
@@ -197,7 +220,7 @@ def _excel_tampilan():
     for c in ws[1]:
         c.font, c.fill, c.alignment = Font(bold=True, color="FFFFFF", name="Arial"), biru, Alignment(horizontal="center")
     for i, k_ in enumerate(kunci, start=2):
-        tebal = k_ == "TOTAL" or k_.startswith("SUB|")
+        tebal = k_ == "TOTAL" or k_.startswith(("SUB|", "HDR|"))
         for c in ws[i]:
             c.font = Font(bold=tebal or c.column == 1 or c.column == len(kolom), name="Arial")
             if tebal or c.column == len(kolom):

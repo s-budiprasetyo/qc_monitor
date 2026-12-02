@@ -10,6 +10,7 @@ Pemakaian operator dibebankan ke meja tempat dia bekerja pada hari itu (dari pen
 Tombol Kosongkan Label Meja mereset semua meja satu pabrik menjadi 0 mulai awal tanggal tombol ditekan.
 Hasil hitung dengan ADJUST mengganti saldo lokasi itu (foreman / satu meja) di akhir tanggal hitung."""
 import os
+import re
 import time
 import uuid
 from collections import defaultdict
@@ -92,6 +93,12 @@ def _id():
 
 def _waktu():
     return datetime.now(data.WIB).strftime("%H:%M:%S")
+
+
+def _jm(w):
+    """Jam transaksi sebagai penanda '@HH:MM' (ditambahkan di ujung keterangan kejadian ledger; dipakai tabel Telusuri). '' bila tidak ada."""
+    m = re.search(r"(\d{1,2}):(\d{2})", str(w or ""))
+    return f"@{int(m.group(1)):02d}:{m.group(2)}" if m else ""
 
 
 def hari_ini():
@@ -1020,23 +1027,23 @@ def _ledger(sampai, abaikan=None):
     o1 = lambda prn, tgl: SORE if (str(prn), tgl) in sore_ else 1
     adj_ = {}  # tgl -> {lokasi yang di-ADJUST}: type yang tidak dihitung di lokasi itu otomatis jadi 0
     for r in data.baca("label_terima").itertuples():
-        ev.append((r.tgl, 1, "tambah", foreman_dept(getattr(r, "dept", "") or "QC"), r.label, _int(r.jumlah), ("TERIMA", r.oleh, "label diterima dari packing")))
+        ev.append((r.tgl, 1, "tambah", foreman_dept(getattr(r, "dept", "") or "QC"), r.label, _int(r.jumlah), ("TERIMA", r.oleh, ((str(getattr(r, "sumber", "") or "Packing") + ((" · " + str(r.catatan)) if str(getattr(r, "catatan", "") or "") else "")) if str(getattr(r, "sumber", "") or "") else "label diterima dari packing"), _jm(r.waktu))))
     for r in data.baca("label_distribusi").itertuples():
         n = _int(r.jumlah)
-        ev.append((r.tgl, 1, "tambah", foreman_dept(r.dari), r.label, -n, ("DISTR_KELUAR", r.oleh, f"distribusi ke {r.ke}")))
-        ev.append((r.tgl, 1, "tambah", foreman_dept(r.ke), r.label, n, ("DISTR_MASUK", r.oleh, f"distribusi dari {r.dari}")))
+        ev.append((r.tgl, 1, "tambah", foreman_dept(r.dari), r.label, -n, ("DISTR_KELUAR", r.oleh, f"distribusi ke {r.ke}", _jm(r.waktu))))
+        ev.append((r.tgl, 1, "tambah", foreman_dept(r.ke), r.label, n, ("DISTR_MASUK", r.oleh, f"distribusi dari {r.dari}", _jm(r.waktu))))
     for r in data.baca("label_meja").itertuples():
         n = _int(r.jumlah)
         u = o1(r.prn, r.tgl)
-        ev.append((r.tgl, u, "tambah", foreman_dept(dept_pabrik(r.pabrik)), r.label, -n, ("KIRIM_MEJA", r.oleh, f"keluar ke {lok_nama(lok(r.pabrik, str(r.meja)))} ({r.nama})")))
-        ev.append((r.tgl, u, "tambah", lok(r.pabrik, str(r.meja)), r.label, n, ("TERIMA_MEJA", r.nama or r.oleh, "label diterima di meja")))
+        ev.append((r.tgl, u, "tambah", foreman_dept(dept_pabrik(r.pabrik)), r.label, -n, ("KIRIM_MEJA", r.oleh, f"keluar ke {lok_nama(lok(r.pabrik, str(r.meja)))} ({r.nama})", _jm(r.waktu))))
+        ev.append((r.tgl, u, "tambah", lok(r.pabrik, str(r.meja)), r.label, n, ("TERIMA_MEJA", r.nama or r.oleh, "label diterima di meja", _jm(r.waktu))))
         wkt[(r.tgl, lok(r.pabrik, str(r.meja)), r.label)].append((str(r.waktu)[-8:], n))
     for r in data.baca("label_pindah").itertuples():
         n = _int(r.jumlah)
         ke = foreman_dept(dept_pabrik(r.dari_pabrik)) if not r.ke_pabrik else lok(r.ke_pabrik, str(r.ke_meja))
         u = o1(getattr(r, "prn", ""), r.tgl)
-        ev.append((r.tgl, u, "tambah", lok(r.dari_pabrik, str(r.dari_meja)), r.label, -n, ("PINDAH_KELUAR", r.oleh, f"dipindah ke {lok_nama(ke)}")))
-        ev.append((r.tgl, u, "tambah", ke, r.label, n, ("PINDAH_MASUK", r.oleh, f"dipindah dari {lok_nama(lok(r.dari_pabrik, str(r.dari_meja)))}")))
+        ev.append((r.tgl, u, "tambah", lok(r.dari_pabrik, str(r.dari_meja)), r.label, -n, ("PINDAH_KELUAR", r.oleh, f"dipindah ke {lok_nama(ke)}", _jm(r.waktu))))
+        ev.append((r.tgl, u, "tambah", ke, r.label, n, ("PINDAH_MASUK", r.oleh, f"dipindah dari {lok_nama(lok(r.dari_pabrik, str(r.dari_meja)))}", _jm(r.waktu))))
         wkt[(r.tgl, lok(r.dari_pabrik, str(r.dari_meja)), r.label)].append((str(r.waktu)[-8:], -n))
         wkt[(r.tgl, ke, r.label)].append((str(r.waktu)[-8:], n))
     for r in data.baca("label_kosong").itertuples():
@@ -1050,7 +1057,7 @@ def _ledger(sampai, abaikan=None):
             lk_ = r.lokasi or FOREMAN
             adj_.setdefault(r.tgl, set()).add(lk_)
             if r.label != KOSONG:
-                ev.append((r.tgl, 3, "set", lk_, r.label, _int(r.aktual), ("SET", r.oleh, "hasil hitung aktual (ADJUST)")))
+                ev.append((r.tgl, 3, "set", lk_, r.label, _int(r.aktual), ("SET", r.oleh, "hasil hitung aktual (ADJUST)", _jm(r.waktu))))
     pem = _pemakaian(sampai)
     peta = _peta_meja()
     idx = _idx_meja(peta)
@@ -1079,8 +1086,8 @@ def _ledger(sampai, abaikan=None):
         if bawa:
             wkt[(r.tgl, dari, r.label)].append((str(r.waktu)[-8:], -bawa))
             wkt[(r.tgl, ke, r.label)].append((str(r.waktu)[-8:], bawa))
-            ev.append((r.tgl, u2, "tambah", dari, r.label, -bawa, ("PM_KELUAR", r.nama, f"dibawa ke {lok_nama(ke)}")))
-            ev.append((r.tgl, u2, "tambah", ke, r.label, bawa, ("PM_MASUK", r.nama, f"dibawa dari {lok_nama(dari)}")))
+            ev.append((r.tgl, u2, "tambah", dari, r.label, -bawa, ("PM_KELUAR", r.nama, f"dibawa ke {lok_nama(ke)}", _jm(r.waktu))))
+            ev.append((r.tgl, u2, "tambah", ke, r.label, bawa, ("PM_MASUK", r.nama, f"dibawa dari {lok_nama(dari)}", _jm(r.waktu))))
     # Pemakaian SAP (pcs bagus + afkir proses) per (operator, hari, type): meja ditentukan berurutan —
     # 1) keputusan foreman/admin (label_pakaimeja), 2) alamat operator hari itu (input label / pindah meja), 3) otomatis lewat stok meja (_tentukan_meja).
     putus = {}  # (prn, tgl, label) -> [(lokasi, jumlah pcs bagus | None = semua)]
@@ -1191,7 +1198,7 @@ def _selesaikan_pm(ev, wkt):
             pre = sal0.get((lk, lb), 0) + sum(n for w, n in wkt.get((_tg, lk, lb), []) if w <= jam)
             kor = int(sisa - pre - sendiri.get((_tg, lk, lb, prn), 0))
             if kor:
-                e = (_tg, o, "tambah", lk, lb, kor, ("PM_KOREKSI", nm, info))
+                e = (_tg, o, "tambah", lk, lb, kor, ("PM_KOREKSI", nm, info, _jm(jam)))
             else:
                 continue
         out.append(e)
@@ -1943,6 +1950,209 @@ def telusur(label_, wilayah, sejak=None, sampai=None):
                       key=lambda x: (len(x[0]), x[0]))
     return {"rows": tampil, "harian": harian, "awal": (awal_fm, awal_mj), "akhir_foreman": sal.get((fm, label_), 0),
             "akhir_meja": sum(n for (lk, lb), n in sal.items() if lb == label_ and not adalah_foreman(lk) and di_wilayah(lk)), "per_meja": per_meja, "habis": habis, "foreman": fm}
+
+
+_RE_MEJA = re.compile(r"Meja (\S+) · (Pabrik \d+|QC SK)")
+
+
+def _meja_pendek(lk):
+    """'Pabrik 2|14' -> 'M.14/P2'; 'QC SK|3' -> 'M.3/SK'."""
+    if not lk or "|" not in lk:
+        return lk or ""
+    p, m = lk.split("|", 1)
+    return f"M.{m}/" + ("SK" if p == "QC SK" else "P" + p.replace("Pabrik", "").strip())
+
+
+def _jam_ket(k):
+    for x in (k[0] if k else ()):
+        if isinstance(x, str) and len(x) == 6 and x[0] == "@":
+            return x[1:]
+    return ""
+
+
+def telusur_tabel(label_, wilayah, sejak=None, sampai=None):
+    """Tabel Telusuri (satu baris per transaksi / per meja per shift, urut JAM dalam sehari).
+    Return dict(rows, awal_total, akhir_foreman, akhir_meja, minus_meja[(meja,tgl)], minus_foreman(tgl_mulai,jam_mulai,tgl_selesai,jam_selesai) | None, habis, foreman).
+    rows: dict(tgl,jam,perkiraan,fb,src,inn,kel,meja,awal,sap,afkir,lain,sisa,tot,shift,op,ket,mm,fm)."""
+    sampai = sampai or hari_ini()
+    sejak = sejak or MULAI
+    dept = "SK" if wilayah == "QC SK" else "QC"
+    fm = foreman_dept(dept)
+
+    def di_wilayah(lk):
+        if adalah_foreman(lk):
+            return lk == fm
+        if dept_lokasi(lk) != dept:
+            return False
+        return wilayah in ("QC (P1+P2)", "QC SK") or lk.startswith(wilayah + "|")
+
+    def _tujuan(info):
+        m = _RE_MEJA.search(info or "")
+        return lok(m.group(2), m.group(1)) if m else None
+
+    ev, _t = _ledger_c(sampai)
+    sal, items, sq = defaultdict(int), [], 0
+    for tg, o, jenis, lk, lb, v, *k in ev:
+        if tg > sampai:
+            break
+        kat, nama, info = (list(k[0][:3]) + ["", "", ""])[:3] if k else ("", "", "")
+        sh = "C" if o >= SORE else "B"
+        if jenis == "reset":
+            for kk in [kk for kk in sal if kk[0] == lk and kk[1] == label_ and sal[kk]]:
+                if di_wilayah(lk):
+                    sq += 1
+                    items.append(dict(tgl=tg, lokasi=lk, kat="RESET", nama=nama, info=info, dv=-sal[kk], jam="", shift=sh, seq=sq))
+            _terap(sal, jenis, lk, lb, v)
+            continue
+        if lb == label_ and di_wilayah(lk):
+            dv = (v - sal.get((lk, lb), 0)) if jenis == "set" else v
+            sq += 1
+            items.append(dict(tgl=tg, lokasi=lk, kat=kat, nama=nama, info=info, dv=dv, jam=_jam_ket(k), shift=sh, seq=sq))
+        _terap(sal, jenis, lk, lb, v)
+    # unit baris: meja digabung per (tanggal, meja, shift); sisi Foreman dari kirim / pindah-masuk yang berpasangan dengan meja di wilayah ikut ke baris meja
+    unit, gm = [], {}
+
+    def _grup(tg, lk, sh):
+        g = gm.get((tg, lk, sh))
+        if g is None:
+            g = dict(tipe="meja", tgl=tg, lokasi=lk, shift=sh, jam=[], kirim=0, sap=0, afkir=0, ret=0, lain=0, ops=[], kets=[], f_dv=0, items=[], seq=0)
+            gm[(tg, lk, sh)] = g
+            unit.append(g)
+        return g
+    nm_fm = lok_nama(fm)
+    for it in items:
+        lk, kat, dv = it["lokasi"], it["kat"], it["dv"]
+        if adalah_foreman(lk):
+            dest = _tujuan(it["info"]) if kat in ("KIRIM_MEJA", "PINDAH_MASUK", "SAPU_MASUK") else None
+            if kat == "PINDAH_MASUK":
+                m_ = _RE_MEJA.search(it["info"] or "")
+                dest = lok(m_.group(2), m_.group(1)) if m_ else None
+            if kat in ("KIRIM_MEJA", "PINDAH_MASUK") and dest and di_wilayah(dest):
+                g = _grup(it["tgl"], dest, it["shift"])
+                g["f_dv"] += dv
+                g["items"].append(it)
+                if kat == "PINDAH_MASUK":
+                    g["ret"] += dv
+                if it["jam"]:
+                    g["jam"].append(it["jam"])
+                g["seq"] = g["seq"] or it["seq"]
+                continue
+            unit.append(dict(tipe="foreman", seq=it["seq"], items=[it], **{k_: it[k_] for k_ in ("tgl", "kat", "nama", "info", "jam", "shift", "dv")}, dest=dest))
+        else:
+            g = _grup(it["tgl"], lk, it["shift"])
+            g["items"].append(it)
+            g["seq"] = g["seq"] or it["seq"]
+            if it["jam"] and kat != "AFKIR":
+                g["jam"].append(it["jam"])
+            if kat == "TERIMA_MEJA":
+                g["kirim"] += dv
+                g["ops"].append(it["nama"])
+            elif kat in ("SAP", "PM_PAKAI"):
+                g["sap"] += -dv
+                g["ops"].append(it["nama"])
+            elif kat == "AFKIR":
+                g["afkir"] += -dv
+                g["ops"].append(it["nama"])
+            elif kat == "PINDAH_KELUAR" and nm_fm in (it["info"] or ""):
+                g["lain"] += 0  # sisi meja dari "kembali ke Foreman" (tampil sebagai kolom IN, sumber Meja)
+                g["ret_meja"] = g.get("ret_meja", 0) + dv
+            else:
+                g["lain"] += dv
+                g["kets"].append(f"{_KAT_TEKS.get(kat, kat)} {dv:+d}" + (f" ({it['nama']})" if kat in ("SET", "RESET", "PINDAH_KELUAR", "PINDAH_MASUK") and it["nama"] else ""))
+                if kat in ("PM_KELUAR", "PM_MASUK", "PM_KOREKSI"):
+                    g["ops"].append(it["nama"])
+    DEF = {"B": "07:00", "C": "13:00"}
+    for u in unit:
+        if u["tipe"] == "meja":
+            u["jam_s"] = min(u["jam"]) if u["jam"] else ""
+        else:
+            u["jam_s"] = u["jam"] if isinstance(u["jam"], str) else ""
+        u["perkiraan"] = not u["jam_s"]
+        u["jam_s"] = u["jam_s"] or DEF.get(u["shift"], "07:00")
+    unit.sort(key=lambda u: (u["tgl"], u["jam_s"], u["seq"]))
+    bal = defaultdict(int)
+    rows, hist = [], []
+    SRC = {"TERIMA": None, "DISTR_MASUK": None, "PINDAH_MASUK": "Meja", "SAPU_MASUK": "Meja"}
+    for u in unit:
+        tot_sebelum = sum(bal.values())
+        fb = bal[fm]
+        its = u["items"]
+        if u["tipe"] == "meja":
+            lk = u["lokasi"]
+            awal = bal[lk]
+            for it in its:
+                bal[it["lokasi"]] += it["dv"]
+            sisa = bal[lk]
+            op = ", ".join(dict.fromkeys(x for x in u["ops"] if x)) or ", ".join(dict.fromkeys(x["nama"] for x in its if x["nama"]))
+            ket = "; ".join(u["kets"])
+            ret = u["ret"]
+            row = dict(src="Meja" if ret else "", inn=ret or 0, kel=u["kirim"] if u["kirim"] else 0, meja=_meja_pendek(lk), awal=awal, sap=u["sap"], afkir=u["afkir"], lain=u["lain"], sisa=sisa, op=op, ket=ket)
+            if ret:
+                row["ket"] = ("dikembalikan ke stok utama" + ("; " + ket if ket else ""))
+            elif u["kirim"] and not ket and u["sap"] == 0 and u["afkir"] == 0:
+                row["ket"] = "label diterima di meja, belum ada pemakaian SAP"
+        else:
+            it = its[0]
+            for x in its:
+                bal[x["lokasi"]] += x["dv"]
+            kat, info, dv = u["kat"], u["info"] or "", u["dv"]
+            src, meja, ket = "", "", ""
+            if kat == "TERIMA":
+                src = "Gudang konsumen" if "Gudang" in info else "Packing"
+                ket = info if not info.startswith("label diterima") else "Packing input label bagus"
+            elif kat == "DISTR_MASUK":
+                src = info.split("dari ")[-1] or "SK"
+                ket = f"Distribusi label dari {src}"
+            elif kat == "DISTR_KELUAR":
+                meja = "→ " + (info.split("ke ")[-1] or "SK")
+                ket = f"diambil {info.split('ke ')[-1]}" if dv < 0 else info
+            elif kat in ("PINDAH_MASUK", "SAPU_MASUK"):
+                src = "Meja"
+                m_ = _RE_MEJA.search(info)
+                meja = _meja_pendek(lok(m_.group(2), m_.group(1))) if m_ else ""
+                ket = info
+            elif kat == "KIRIM_MEJA":
+                d_ = u.get("dest")
+                meja = "→ " + (_meja_pendek(d_) if d_ else "")
+                ket = info
+            elif kat in ("SET", "RESET"):
+                src = "Koreksi" if dv > 0 else ""
+                ket = f"{_KAT_TEKS.get(kat, kat)} {dv:+d}"
+            else:
+                ket = info
+            row = dict(src=src, inn=dv if dv > 0 else 0, kel=-dv if dv < 0 else 0, meja=meja, awal=None, sap=None, afkir=0, lain=0, sisa=None, op=it["nama"], ket=ket)
+        row.update(tgl=u["tgl"], jam=u["jam_s"], perkiraan=u["perkiraan"], fb=fb, shift=u["shift"], tot=sum(bal.values()), fa=bal[fm])
+        row["mm"] = row["sisa"] is not None and row["sisa"] < 0
+        row["fm"] = row["fa"] < 0 and row["fa"] < fb
+        hist.append(row)
+        if u["tgl"] >= sejak:
+            rows.append(row)
+    # ringkasan
+    awal_tot = 0
+    for r in hist:
+        if r["tgl"] < sejak:
+            awal_tot = r["tot"]
+    minus_meja, vu = [], set()
+    for r in rows:
+        if r["mm"] and r["meja"] not in vu:
+            vu.add(r["meja"])
+            minus_meja.append((r["meja"], r["tgl"]))
+    mf = None
+    for r in rows:
+        if r["fa"] < 0 and (mf is None or mf[2] is not None):
+            mf = [r["tgl"], r["jam"], None, None]
+        elif r["fa"] >= 0 and mf is not None and mf[2] is None:
+            mf[2], mf[3] = r["tgl"], r["jam"]
+    habis, pernah = None, False
+    for r in rows:
+        if r["tot"] > 0:
+            pernah = True
+        elif pernah and r["tot"] <= 0:
+            habis = r["tgl"]
+            break
+    akhir_f = bal[fm]
+    return {"rows": rows, "awal_total": awal_tot, "akhir_foreman": akhir_f, "akhir_meja": sum(n for l_, n in bal.items() if l_ != fm), "minus_meja": minus_meja,
+            "minus_foreman": mf, "habis": habis, "foreman": fm}
 
 
 def stok_masuk_simpan(tgl, dept, sumber, baris, catatan, oleh):
