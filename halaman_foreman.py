@@ -1814,12 +1814,22 @@ def _telusuri(oleh):
         akhir_hari = i + 1 == len(rows) or rows[i + 1]["tgl"] != r["tgl"]
         if akhir_hari:
             g = [x for x in rows if x["tgl"] == r["tgl"]]
-            baris.append({"TANGGAL": f"{r['tgl'][8:10]}/{r['tgl'][5:7]}", "JAM": "RINGKAS", "STOK AWAL FOREMAN": _n0(g[0]["fb"]), "SUMBER IN": "", "IN": _n(sum(x["inn"] for x in g)),
+            baris.append({"TANGGAL": f"{r['tgl'][8:10]}/{r['tgl'][5:7]}", "JAM": "SUMMARY", "STOK AWAL FOREMAN": _n0(g[0]["fb"]), "SUMBER IN": "", "IN": _n(sum(x["inn"] for x in g)),
                           "KELUAR": _n(sum(x["kel"] for x in g)), "MEJA": "", "STOK AWAL MEJA": _n0(sum(x["awal"] or 0 for x in g)), "SAP": _n0(sum(x["sap"] or 0 for x in g)),
                           "AFKIR": _n(sum(x["afkir"] for x in g)), "PINDAH / KOREKSI": (f"{sum(x['lain'] for x in g):+d}" if sum(x["lain"] for x in g) else ""),
                           "SISA MEJA": _n0(g[-1]["tot"] - g[-1]["fa"]), "SISA TERAKHIR": _n0(g[-1]["tot"]), "SHIFT": "", "OPERATOR": "",
                           "KETERANGAN": "sisa meja = semua meja akhir hari; sisa terakhir = Foreman + semua meja"})
             gaya.append("sm")
+            # hari tanpa transaksi (sampai tanggal berikutnya yang ada transaksi / sampai hari ini): saldo terbawa
+            nxt = rows[i + 1]["tgl"] if i + 1 < len(rows) else (date.fromisoformat(stok.hari_ini()) + timedelta(days=1)).isoformat()
+            d_ = date.fromisoformat(r["tgl"]) + timedelta(days=1)
+            while d_.isoformat() < nxt:
+                if d_.isoformat() <= stok.hari_ini():
+                    baris.append({"TANGGAL": f"{d_.day:02d}/{d_.month:02d}", "JAM": "SUMMARY", "STOK AWAL FOREMAN": _n0(g[-1]["fa"]), "SUMBER IN": "", "IN": "", "KELUAR": "", "MEJA": "",
+                                  "STOK AWAL MEJA": "", "SAP": "", "AFKIR": "", "PINDAH / KOREKSI": "", "SISA MEJA": _n0(g[-1]["tot"] - g[-1]["fa"]), "SISA TERAKHIR": _n0(g[-1]["tot"]),
+                                  "SHIFT": "", "OPERATOR": "", "KETERANGAN": "tidak ada transaksi label; saldo terbawa dari hari sebelumnya"})
+                    gaya.append("sm")
+                d_ += timedelta(days=1)
     df = pd.DataFrame(baris)
 
     def _gaya(x):
@@ -1837,7 +1847,7 @@ def _telusuri(oleh):
     LB = {"STOK AWAL FOREMAN": 150, "IN": 70, "KELUAR": 80, "STOK AWAL MEJA": 130, "SAP": 70, "AFKIR": 70, "PINDAH / KOREKSI": 140, "SISA MEJA": 100, "SISA TERAKHIR": 120}
     ang = {c_: st.column_config.TextColumn(c_, alignment="right", width=w_) for c_, w_ in LB.items()}
     st.dataframe(df.style.apply(_gaya, axis=None), hide_index=True, width="stretch", height=min(60 + 36 * len(df), 620),
-                 column_config={"TANGGAL": st.column_config.TextColumn("TANGGAL", pinned=True, width=70), "JAM": st.column_config.TextColumn("JAM", width=70),
+                 column_config={"TANGGAL": st.column_config.TextColumn("TANGGAL", pinned=True, width=70), "JAM": st.column_config.TextColumn("JAM", width=90),
                                 "SUMBER IN": st.column_config.TextColumn("SUMBER IN", width=100), "MEJA": st.column_config.TextColumn("MEJA", width=80),
                                 "SHIFT": st.column_config.TextColumn("SHIFT", width=60), "OPERATOR": st.column_config.TextColumn("OPERATOR", width=160),
                                 "KETERANGAN": st.column_config.TextColumn("KETERANGAN", width=340), **ang})
