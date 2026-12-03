@@ -363,3 +363,8 @@ Jadwal Kerja (upload QC/SK + Setting Manual), Absensi, Lembur, tampilan admin ba
 ## Tahap 11z3 — Opname: SISTEM dihitung ulang; riwayat terima menurut tanggal
 - SELISIH STOK OPNAME: kolom SISTEM kini dihitung ulang dari data terkini (`saldo_pagi`), bukan salinan saat hitungan disimpan. Perbaikan transaksi/penerimaan sesudahnya langsung tampak (kasus CE6 −17 padahal Telusuri sudah 4).
 - Input label → Terima dari packing: riwayat menampilkan penerimaan pada TANGGAL yang dipilih (bukan satu bulan), tata letak baris ringkas satu baris (type, jumlah, jam · pencatat · sumber, hapus) dan tetap satu baris di HP.
+
+## Tahap 11z4 — Ubah penerimaan label (Input label → label diterima)
+- Tiap baris riwayat penerimaan punya tombol ✎ (ubah) selain ✕ (hapus). Form UBAH PENERIMAAN: type, jumlah, tanggal. Jam dan pencatat asli tetap; kolom `sumber`/`catatan` ikut terbawa. Boleh untuk penerimaan lama maupun bulan berjalan (`stok.terima_ubah`).
+- Bila tanggal lama/baru sudah dilewati ADJUST stok opname terakhir, muncul peringatan (SISTEM opname pada tanggal itu ikut berubah).
+- Perubahan dicatat di label_riwayat (jenis "ubah label bagus": sebelum → sesudah, pengubah).

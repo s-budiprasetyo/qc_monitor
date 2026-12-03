@@ -151,6 +151,35 @@ def terima_hapus(tgl, waktu, lb, oleh=""):
     _bersih()
 
 
+def terima_ubah(tgl, waktu, lb, tgl_baru, lb_baru, jumlah_baru, oleh=""):
+    """Ubah satu penerimaan (type, jumlah, tanggal). Jam dan pencatat asli tetap. Return pesan kesalahan atau None."""
+    jumlah_baru = _int(jumlah_baru)
+    if jumlah_baru <= 0:
+        return "Jumlah harus lebih dari 0."
+    if not lb_baru:
+        return "Pilih type."
+    if str(tgl_baru) > hari_ini():
+        return "Tanggal tidak boleh di masa depan."
+    d = data.baca("label_terima")
+    if d.empty:
+        return "Data penerimaan tidak ditemukan."
+    m = d[(d["tgl"].astype(str) == str(tgl)) & (d["waktu"].astype(str) == str(waktu)) & (d["label"].astype(str) == str(lb))]
+    if m.empty:
+        return "Penerimaan ini sudah tidak ada (mungkin dihapus / diubah dari perangkat lain)."
+    r = m.iloc[0].to_dict()
+    baru = dict(r, tgl=str(tgl_baru), label=lb_baru, jumlah=jumlah_baru)
+    kol = list(d.columns)
+    dn = pd.DataFrame([baru], columns=kol)
+    data.upsert("label_terima", dn, ["tgl", "waktu", "label"])
+    if (str(tgl_baru), str(lb_baru)) != (str(tgl), str(lb)):
+        h = pd.DataFrame([{"tgl": tgl, "waktu": waktu, "label": lb}])
+        data.upsert("label_terima", pd.DataFrame(columns=kol), ["tgl", "waktu", "label"], hapus=h)
+    catat_riwayat("ubah label bagus", f"{tgl}|{lb}", f"{tgl} {lb} {_int(r.get('jumlah'))}", f"{tgl_baru} {lb_baru} {jumlah_baru}", oleh, str(tgl_baru))
+    data.catat_update("STOK LABEL")
+    _bersih()
+    return None
+
+
 def terima_daftar(bulan=None, dept=None):
     d = data.baca("label_terima")
     if d.empty:

@@ -569,16 +569,47 @@ def _tab_terima(oleh):
                 ".st-key-il_rw button{min-height:0;padding:2px 8px}</style>", unsafe_allow_html=True)
     if riwayat.empty:
         st.caption("Belum ada penerimaan pada tanggal ini.")
+    edit = st.session_state.get("il_edit")
     with st.container(key="il_rw"):
         for i, r in riwayat.head(30).iterrows():
-            c = st.columns([2, 2, 2.6, 1], vertical_alignment="center")
+            c = st.columns([2, 2, 2.4, .8, .8], vertical_alignment="center")
             c[0].markdown(f"**{r['label']}**")
             c[1].markdown(f"{int(r['jumlah']):,} pcs".replace(",", "."))
             c[2].caption(f"{str(r['waktu'])[11:16] or str(r['waktu'])[:5]} · {r.get('oleh', '')}" + (f" · {r['sumber']}" if str(r.get("sumber", "") or "") else ""))
-            if c[3].button("✕", key=f"il_x_{i}", help="Hapus penerimaan ini"):
+            c[3].button("✎", key=f"il_e_{i}", help="Ubah penerimaan ini", on_click=st.session_state.__setitem__, args=("il_edit", (r["tgl"], r["waktu"], r["label"], int(r["jumlah"]))))
+            if c[4].button("✕", key=f"il_x_{i}", help="Hapus penerimaan ini"):
                 stok.terima_hapus(r["tgl"], r["waktu"], r["label"], oleh)
                 st.session_state["il_toast"] = "Penerimaan dihapus."
                 st.rerun(scope="fragment")
+    if edit:
+        _ubah_terima(edit, dept, oleh)
+
+
+def _ubah_terima(edit, dept, oleh):
+    tg0, wk0, lb0, jm0 = edit
+    kid = f"{tg0}{wk0}{lb0}"
+    with st.container(border=True, key="il_edbox"):
+        st.markdown(f"**UBAH PENERIMAAN** · {lb0} {jm0:,} pcs · {tg0[8:]}-{tg0[5:7]}-{tg0[:4]}".replace(",", "."))
+        daftar = stok.semua_label()
+        ty = st.selectbox("Type", daftar, index=daftar.index(lb0) if lb0 in daftar else 0, key=f"ile_t_{kid}")
+        jm = st.number_input("Jumlah (pcs)", min_value=0, max_value=9999999, step=1, value=int(jm0), key=f"ile_j_{kid}")
+        tg = st.date_input("Tanggal diterima", value=date.fromisoformat(tg0), max_value=label.hari_ini(), format="DD/MM/YYYY", key=f"ile_d_{kid}")
+        tgi = _tgl_iso(tg)
+        ai = stok.adjust_terakhir(dept)
+        if ai and min(tgi, tg0) <= ai["tgl"]:
+            st.warning(f"Tanggal ini sudah dilewati ADJUST stok opname {label_ui.tgl_id(ai['tgl'])}. Perubahan mengubah angka SISTEM pada opname itu; cek lagi selisihnya.")
+        b1, b2 = st.columns(2)
+        if b1.button("SIMPAN PERUBAHAN", type="primary", width="stretch", key=f"ile_s_{kid}"):
+            g = stok.terima_ubah(tg0, wk0, lb0, tgi, ty, jm, oleh)
+            if g:
+                st.error(g)
+            else:
+                st.session_state.pop("il_edit", None)
+                st.session_state["il_toast"] = "Penerimaan diubah."
+                st.rerun(scope="fragment")
+        if b2.button("Batal", width="stretch", key=f"ile_b_{kid}"):
+            st.session_state.pop("il_edit", None)
+            st.rerun(scope="fragment")
 
 
 def _lok_ringkas(lk):
