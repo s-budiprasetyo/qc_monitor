@@ -359,3 +359,7 @@ Jadwal Kerja (upload QC/SK + Setting Manual), Absensi, Lembur, tampilan admin ba
 - Jam diambil dari jam input terima label / distribusi / pindah label / pindah meja / ADJUST (kejadian ledger kini membawa penanda jam `@HH:MM`). Pemakaian SAP & afkir tidak punya jam → memakai jam awal shift (B 07:00, C 13:00) bertanda ~.
 - Tambah stok masuk: sumber Packing atau Dari SK/QC (Gudang konsumen dihapus). `label_terima.sumber/catatan` tampil di keterangan.
 - Hasil Kerja di HP: tiap baris tabel kini selebar minimal 860 px dan bisa digeser ke samping (sebelumnya kolom menumpuk).
+
+## Tahap 11z3 — Opname: SISTEM dihitung ulang; riwayat terima menurut tanggal
+- SELISIH STOK OPNAME: kolom SISTEM kini dihitung ulang dari data terkini (`saldo_pagi`), bukan salinan saat hitungan disimpan. Perbaikan transaksi/penerimaan sesudahnya langsung tampak (kasus CE6 −17 padahal Telusuri sudah 4).
+- Input label → Terima dari packing: riwayat menampilkan penerimaan pada TANGGAL yang dipilih (bukan satu bulan), tata letak baris ringkas satu baris (type, jumlah, jam · pencatat · sumber, hapus) dan tetap satu baris di HP.

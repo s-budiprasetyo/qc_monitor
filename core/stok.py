@@ -574,9 +574,23 @@ def hitung_terakhir(tgl=None, lokasi=FOREMAN):
 KOSONG = "(kosong)"  # penanda "lokasi ini sudah dihitung dan kosong"
 
 
+_SP = {}
+
+
 def saldo_pagi(tgl):
     """{(lokasi, label): saldo} STOK SISTEM sebelum hasil hitung aktual tanggal tgl: semua kejadian sebelum tgl + kejadian pagi tgl (tanpa ADJUST dan pemakaian sore hari itu)."""
     ev, _t = _ledger_c(tgl)
+    c_ = _SP.get(tgl)
+    if c_ is not None and c_[0] is ev:  # ledger yang sama (memo 20 detik) -> hasil dipakai ulang
+        return c_[1]
+    if len(_SP) > 8:
+        _SP.clear()
+    hasil = _saldo_pagi_hitung(tgl, ev)
+    _SP[tgl] = (ev, hasil)
+    return hasil
+
+
+def _saldo_pagi_hitung(tgl, ev):
     sal = defaultdict(int)
     for tg, o, jenis, lk, lb, v, *_k in ev:
         if tg > tgl or (tg == tgl and o >= 3):
@@ -622,7 +636,8 @@ def opname_status(tgl):
 def opname_baris(tgl, lokasi):
     """{label: (aktual, sistem)} hasil hitung terbaru satu lokasi pada tanggal itu (penanda kosong tidak ikut)."""
     h = hitung_terakhir(tgl, lokasi)
-    return {r.label: (r.aktual, r.sistem) for r in h.itertuples() if r.label != KOSONG}
+    sp = sistem_pagi(lokasi, tgl)  # SISTEM dihitung ulang dari data terkini (bukan salinan saat hitungan disimpan), supaya perbaikan transaksi langsung tampak
+    return {r.label: (r.aktual, sp.get(r.label, 0)) for r in h.itertuples() if r.label != KOSONG}
 
 
 def opname_info(tgl, lokasi):

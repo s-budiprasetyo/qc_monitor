@@ -557,19 +557,28 @@ def _tab_terima(oleh):
         st.session_state["il_toast"] = f"{n} penerimaan label tersimpan."
         label_ui._reset(f"il_t{dept}")
         st.rerun(scope="fragment")
-    riwayat = stok.terima_daftar(label.hari_ini().strftime("%Y-%m"), dept)
-    st.markdown(f"**Penerimaan bulan ini · Foreman {dept}**")
+    tg_pilih = _tgl_iso(tgl)
+    riwayat = stok.terima_daftar(tg_pilih[:7], dept)
+    if not riwayat.empty:
+        riwayat = riwayat[riwayat["tgl"] == tg_pilih]
+    st.markdown(f"**Penerimaan tanggal {tg_pilih[8:]}-{tg_pilih[5:7]}-{tg_pilih[:4]} · Foreman {dept}**")
+    st.markdown("<style>.st-key-il_rw [data-testid=stHorizontalBlock]{flex-wrap:nowrap!important;gap:.4rem!important;align-items:center}"
+                ".st-key-il_rw [data-testid=stColumn]{min-width:0!important}"
+                ".st-key-il_rw [data-testid=stVerticalBlock]{gap:.15rem!important}"
+                ".st-key-il_rw [data-testid=stHorizontalBlock]{border-bottom:1px solid #e4eaf5;padding:2px 0}"
+                ".st-key-il_rw button{min-height:0;padding:2px 8px}</style>", unsafe_allow_html=True)
     if riwayat.empty:
-        st.caption("Belum ada penerimaan.")
-    for i, r in riwayat.head(12).iterrows():
-        c = st.columns([2.2, 2, 2, 1], vertical_alignment="center")
-        c[0].caption(f"{r['tgl'][8:]}-{r['tgl'][5:7]}-{r['tgl'][:4]}")
-        c[1].write(f"**{r['label']}**")
-        c[2].write(f"{r['jumlah']:,} pcs".replace(",", "."))
-        if c[3].button("✕", key=f"il_x_{i}", help="Hapus penerimaan ini"):
-            stok.terima_hapus(r["tgl"], r["waktu"], r["label"], oleh)
-            st.session_state["il_toast"] = "Penerimaan dihapus."
-            st.rerun(scope="fragment")
+        st.caption("Belum ada penerimaan pada tanggal ini.")
+    with st.container(key="il_rw"):
+        for i, r in riwayat.head(30).iterrows():
+            c = st.columns([2, 2, 2.6, 1], vertical_alignment="center")
+            c[0].markdown(f"**{r['label']}**")
+            c[1].markdown(f"{int(r['jumlah']):,} pcs".replace(",", "."))
+            c[2].caption(f"{str(r['waktu'])[11:16] or str(r['waktu'])[:5]} · {r.get('oleh', '')}" + (f" · {r['sumber']}" if str(r.get("sumber", "") or "") else ""))
+            if c[3].button("✕", key=f"il_x_{i}", help="Hapus penerimaan ini"):
+                stok.terima_hapus(r["tgl"], r["waktu"], r["label"], oleh)
+                st.session_state["il_toast"] = "Penerimaan dihapus."
+                st.rerun(scope="fragment")
 
 
 def _lok_ringkas(lk):
