@@ -128,6 +128,13 @@ def baca(nama):
     return df.copy()
 
 
+def baca_segar(nama):
+    """Baca langsung dari penyimpanan (abaikan tembolok) lalu perbarui tembolok. Untuk data yang diubah dari aplikasi LAIN (mis. upload di aplikasi admin)."""
+    df = _lengkapi_trx(nama, norm_sni(nama, store().read(nama)))
+    _tembolok()[nama] = (time.time(), df)
+    return df.copy()
+
+
 def muat(nama_list, maks=6):
     """Isi tembolok beberapa tabel SEKALIGUS (paralel). Di Google Sheet tiap tabel = satu panggilan API (~0,5-1 detik).
     Tabel yang belum ada di tembolok dibaca paralel sekarang; yang cuma kedaluwarsa disegarkan di latar belakang (halaman tidak menunggu)."""

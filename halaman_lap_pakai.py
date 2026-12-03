@@ -44,10 +44,38 @@ bulan = f"{tahun}-{bulan_n:02d}"
 
 
 @st.cache_data(ttl=60, show_spinner="Menghitung…")
-def _muat(b, d, versi):
-    df, cat = R.data_bulan(b, d)
+def _muat(b, d, versi, hari=None):
+    df, cat = R.data_bulan(b, d, list(hari) if hari else None)
     return R.hitung(df), cat
 
+
+def _sidik_rencana(b):
+    """Tanda data rencana produksi (file + waktu upload) dibaca LANGSUNG dari penyimpanan, agar cache laporan ikut kedaluwarsa begitu ada upload baru."""
+    from core import rencana
+    try:
+        t = data.baca_segar("rencana_qc")
+        t = t[t["bulan"] == b] if len(t) else t
+        return tuple(sorted({(str(r.pabrik), str(r.dept), str(r.file), str(r.waktu)) for r in t.itertuples()}))
+    except Exception:
+        return ()
+
+
+# minggu = Sabtu–Jumat (sama dengan kolom Minggu I–V file rencana produksi); boleh dicentang beberapa, tanpa centang = sebulan penuh
+_mg = [n for n in range(1, 6) if R.minggu_hari(n, bulan)]
+mc = st.columns([.9] + [1.15] * len(_mg) + [max(.2, 3.4 - 1.15 * len(_mg))], vertical_alignment="center")
+mc[0].markdown("**Minggu**")
+pilih = []
+for i, n in enumerate(_mg):
+    hh = R.minggu_hari(n, bulan)
+    rng_ = f"{hh[0]}" if len(hh) == 1 else f"{hh[0]}–{hh[-1]}"
+    if mc[i + 1].checkbox(f"{n} ({rng_})", key=f"rp_mg{n}_{bulan}"):
+        pilih.append(n)
+hari = sorted(d for n in pilih for d in R.minggu_hari(n, bulan)) or None
+if hari:
+    st.caption("Periode: minggu " + " + ".join(map(str, pilih)) + f". Rencana, pengambilan, bagus, dan afkir = jumlah tanggal yang dicentang. "
+               f"STOK = stok sistem akhir tanggal {hari[-1]} (shift B, minggu terakhir yang dicentang), bukan dijumlah. Stok aktual hasil hitung & stok body hanya ada di laporan sebulan penuh (Excel).")
+    if len(pilih) > 1 and pilih != list(range(pilih[0], pilih[-1] + 1)):
+        st.caption("Minggu yang dicentang tidak berurutan: kolom STOK tetap stok akhir minggu terakhir, sehingga tidak lagi sama dengan stok awal + pengambilan − pemakaian.")
 
 riw = R.riwayat()
 if bulan in riw and dept == "GAB":  # bulan sebelum aplikasi berjalan: angka dari file REKAPAN lama
@@ -60,12 +88,17 @@ if bulan in riw and dept == "GAB":  # bulan sebelum aplikasi berjalan: angka dar
 elif bulan in riw:
     df, cat = None, ["Bulan ini terjadi sebelum aplikasi dipakai: hanya tersedia sebagai Gabungan QC + SK (dari file REKAPAN lama)."]
 else:
-    df, cat = _muat(bulan, dept, data.versi() if hasattr(data, "versi") else 0)
+    df, cat = _muat(bulan, dept, (data.versi(), _sidik_rencana(bulan)), tuple(hari) if hari else None)
+    _sid = _sidik_rencana(bulan)
+    _ds = {"QC": ("QC",), "SK": ("SK-FF",), "GAB": ("QC", "SK-FF")}[dept]
+    _f_ = [x for x in _sid if x[1] in _ds]
+    if _f_:
+        st.caption("Rencana produksi dipakai: " + " · ".join(f"{x[1]} pabrik {x[0]}: {x[2]} ({x[3]})" for x in _f_))
 
 if cat:
     st.markdown("<div class='peringatan'>" + "<br>".join("• " + t for t in cat) + "</div>", unsafe_allow_html=True)
 
-KOLOM = [("E", "NO"), ("F", "TYPE"), ("G", "RENCANA<br>PRODUKSI"), ("H", f"STOK<br>{R.NAMA_BULAN[int(R.bulan_sebelum(bulan)[5:])].upper()}"), ("I", "PENGAMBILAN<br>(BKB)"),
+KOLOM = [("E", "NO"), ("F", "TYPE"), ("G", "RENCANA<br>PRODUKSI"), ("H", f"STOK<br>{R.NAMA_BULAN[int(R.bulan_sebelum(bulan)[5:])].upper()}" if not hari else "STOK SISTEM<br>AKHIR"), ("I", "PENGAMBILAN<br>(BKB)"),
          ("J", "BAGUS<br>OP100"), ("K", "AFKIR<br>PROSES"), ("L", "LENGKET"), ("M", "KOTOR"), ("N", "GARIS"), ("O", "PERBAIKAN"), ("P", "GERINDA"),
          ("Q", "CEK<br>ULANG"), ("R", "TAP &<br>TAD"), ("S", "SETTING<br>CR"), ("T", "TOTAL<br>RUSAK"), ("U", "% AFKIR")]
 

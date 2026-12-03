@@ -368,3 +368,8 @@ Jadwal Kerja (upload QC/SK + Setting Manual), Absensi, Lembur, tampilan admin ba
 - Tiap baris riwayat penerimaan punya tombol ✎ (ubah) selain ✕ (hapus). Form UBAH PENERIMAAN: type, jumlah, tanggal. Jam dan pencatat asli tetap; kolom `sumber`/`catatan` ikut terbawa. Boleh untuk penerimaan lama maupun bulan berjalan (`stok.terima_ubah`).
 - Bila tanggal lama/baru sudah dilewati ADJUST stok opname terakhir, muncul peringatan (SISTEM opname pada tanggal itu ikut berubah).
 - Perubahan dicatat di label_riwayat (jenis "ubah label bagus": sebelum → sesudah, pengubah).
+
+## Tahap 11z5
+- Riwayat penerimaan label bagus: tombol ✎ mengubah baris itu **di tempat** (Type · Jumlah · Tanggal jadi isian, ✓ simpan, ✗ batal); peringatan ADJUST tetap.
+- Rekapan pemakaian label: rencana produksi lama tidak lagi bertahan. Penyebab: upload ulang yang pabriknya terbaca lain meninggalkan baris lama (dijumlah dengan yang baru) dan laporan membaca tembolok lama. Kini file bernama sama menggantikan baris lama, pabrik & bulan bisa dikoreksi di layar upload, laporan membaca rencana langsung dari penyimpanan, dan menampilkan file rencana yang dipakai.
+- Akumulasi mingguan: centang Minggu 1–5 di atas tabel. Minggu = **Sabtu–Jumat** (sama dengan kolom Minggu I–V di file rencana; dicek cocok untuk Nov 2026), minggu 1 = tanggal 1 s.d. Jumat pertama. Rencana, pengambilan, bagus, afkir = jumlah tanggal terpilih. Kolom STOK = stok sistem akhir (shift B) hari terakhir minggu terakhir terpilih (`stok.saldo_akhir_dept`, ledger yang sama dengan Telusur Stok), bukan penjumlahan. Tanpa centang = sebulan penuh seperti semula. Excel tetap sebulan penuh.

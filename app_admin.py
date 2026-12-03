@@ -428,10 +428,17 @@ def dlg_rencana():
                 o = {kode_sk: hh}
             else:
                 pabrik, o, _ = rencana.baca_file(f)
+                pabrik = st.selectbox(f"Pabrik untuk {f.name}", ["1", "2"], index=int(pabrik) - 1, key=f"rp_pab_{f.name}")
         except Exception as e:
             st.error(f"{f.name}: {e}")
             continue
-        bl = rencana.bulan_dari_nama(f.name) or datetime.now(data.WIB).strftime("%Y-%m")
+        bl = rencana.bulan_dari_nama(f.name)
+        _now = datetime.now(data.WIB)
+        _opsi = [f"{_now.year + (_now.month - 1 + d) // 12}-{(_now.month - 1 + d) % 12 + 1:02d}" for d in range(-2, 4)]
+        if bl and bl not in _opsi:
+            _opsi.append(bl)
+        bl = st.selectbox(f"Bulan untuk {f.name}" + ("" if bl else " (nama file tidak memuat bulan — pilih!)"), sorted(_opsi),
+                          index=sorted(_opsi).index(bl or _now.strftime("%Y-%m")), format_func=rencana.nama_bulan, key=f"rp_bln_{f.name}")
         hasil.append((f.name, pabrik, o, bl))
         ring = " · ".join(f"{rencana.DEPT_SK.get(k, k)} {int(v[0]['periksa'].sum()):,}" for k, v in o.items()).replace(",", ".")
         st.success(f"Pabrik {pabrik} · {rencana.nama_bulan(bl)} · {ring}")

@@ -57,8 +57,41 @@ def _kunci_rencana(k):
     return re.sub(r"\s*\([^)]*\)\s*$", "", str(k)).strip()
 
 
-def _rencana(bulan, dept_kode):
-    p = rencana.per_type(bulan, "QC" if dept_kode == "QC" else "SK-FF")
+def _hari(tgl):
+    """'2026-11-07' -> 7 (0 bila tidak terbaca)."""
+    try:
+        return int(str(tgl)[8:10])
+    except Exception:
+        return 0
+
+
+def minggu_hari(n, bulan):
+    """Minggu ke-n (1..5) -> daftar tanggal. Minggu = Sabtu sampai Jumat (sama dengan kolom Minggu I–V di file rencana produksi);
+    minggu 1 = tanggal 1 sampai Jumat pertama, minggu terakhir berhenti di akhir bulan."""
+    import calendar
+    from datetime import date
+    y, m = int(bulan[:4]), int(bulan[5:7])
+    akhir = calendar.monthrange(y, m)[1]
+    grup, cur = [], []
+    for d in range(1, akhir + 1):
+        if date(y, m, d).weekday() == 5 and cur:  # Sabtu = awal minggu baru
+            grup.append(cur)
+            cur = []
+        cur.append(d)
+    grup.append(cur)
+    return grup[n - 1] if 1 <= n <= len(grup) else []
+
+
+def _rencana(bulan, dept_kode, hari=None):
+    dk = "QC" if dept_kode == "QC" else "SK-FF"
+    if hari is not None:
+        h = rencana.harian(bulan, dk)
+        if h.empty:
+            return {}
+        h = h[h["tgl"].isin(set(hari))]
+        p = h.groupby("type")["jumlah"].sum().to_dict()
+    else:
+        p = rencana.per_type(bulan, dk)
     out = {}
     for k, v in p.items():
         out[_kunci_rencana(k)] = out.get(_kunci_rencana(k), 0) + int(v)
@@ -68,7 +101,7 @@ def _rencana(bulan, dept_kode):
 def _sap(bulan):
     """DataFrame[dept, op, label, bagus, aftot, AA..AD] per baris SAP (Transaction Date = hari kerja)."""
     h = logic.hasil_bulan(bulan)
-    kosong = pd.DataFrame(columns=["dept", "op", "label", "bagus", "aftot", "AA", "AB", "AC", "AD"])
+    kosong = pd.DataFrame(columns=["dept", "op", "label", "bagus", "aftot", "AA", "AB", "AC", "AD", "tgl"])
     if h.empty:
         return kosong, False
     h = h.copy()
@@ -86,7 +119,7 @@ def _sap(bulan):
     peta = {(t, w): label.label_untuk_sap(t, w, tabel)[0] for t, w in h[["type", "_w"]].drop_duplicates().itertuples(index=False)}
     h["label"] = [peta[(t, w)] for t, w in zip(h["type"], h["_w"])]
     h = h[h["label"] != ""]
-    return h[["dept", "op", "label", "bagus", "aftot", "AA", "AB", "AC", "AD"]], col_tot is not None
+    return h[["dept", "op", "label", "bagus", "aftot", "AA", "AB", "AC", "AD", "tgl"]], col_tot is not None
 
 
 def _tambah_nama(df, kolom, nama, nilai):
@@ -108,11 +141,15 @@ def _tgl_hitung(akhir, awal=None):
     return t[-1] if t else None
 
 
-def _isi_dept(bulan, dept_kode):
-    """DataFrame (baris = NAMA + SNI, kolom = KOLOM_ANGKA) untuk satu departemen + catatan."""
+def _isi_dept(bulan, dept_kode, hari=None):
+    """DataFrame (baris = NAMA + SNI, kolom = KOLOM_ANGKA) untuk satu departemen + catatan.
+    hari = daftar tanggal (mis. minggu terpilih); None = satu bulan penuh. Untuk sebagian tanggal: H = stok sistem di awal tanggal pertama
+    (stok bulan lalu + pengambilan − pemakaian sampai sehari sebelumnya), stok akhir aktual & stok body dikosongkan."""
     df, cat = _kosong(), []
+    sebagian = hari is not None
+    hs = set(hari) if sebagian else None
     # G rencana
-    plan = _rencana(bulan, dept_kode)
+    plan = _rencana(bulan, dept_kode, hari)
     if not plan:
         cat.append(f"Rencana produksi {dept_kode} bulan ini belum diupload.")
     for n in NAMA:
@@ -123,7 +160,16 @@ def _isi_dept(bulan, dept_kode):
     # H stok bulan lalu / Y stok akhir (hitung aktual)
     sebelum = bulan_sebelum(bulan)
     t_h = _tgl_hitung(sebelum + "-31", sebelum + "-01")
-    if t_h:
+    if sebagian:  # kolom stok = stok sistem AKHIR hari terakhir periode (shift B), bukan penjumlahan; ledger yang sama dengan Telusur Stok
+        from core import stok
+        akhir_tgl = f"{bulan}-{max(hari):02d}"
+        if akhir_tgl < stok.MULAI:
+            cat.append(f"Stok sistem baru dihitung sejak {stok.MULAI[8:]}-{stok.MULAI[5:7]}-{stok.MULAI[:4]}: stok pada {akhir_tgl[8:]}-{akhir_tgl[5:7]} belum bermakna.")
+        for lb, v in stok.saldo_akhir_dept(akhir_tgl, dept_kode).items():
+            k = SNI if label.adalah_sni(lb) else KE_NAMA.get(lb)
+            if k in df.index:
+                df.loc[k, "H"] += v
+    elif t_h:
         for lb, v in _hitung_aktual(t_h, dept_kode).items():
             if lb in KE_NAMA:
                 df.loc[KE_NAMA[lb], "H"] = v
@@ -131,8 +177,10 @@ def _isi_dept(bulan, dept_kode):
                 df.loc[SNI, "H"] = v
     else:
         cat.append(f"Stok bulan lalu ({NAMA_BULAN[int(sebelum[5:])]}): belum ada hasil hitung aktual akhir bulan.")
-    t_y = _tgl_hitung(bulan + "-31", bulan + "-01")
-    if t_y:
+    t_y = None if sebagian else _tgl_hitung(bulan + "-31", bulan + "-01")
+    if sebagian:
+        pass
+    elif t_y:
         for lb, v in _hitung_aktual(t_y, dept_kode).items():
             if lb in KE_NAMA:
                 df.loc[KE_NAMA[lb], "Y"] = v
@@ -144,6 +192,8 @@ def _isi_dept(bulan, dept_kode):
     t = data.baca("label_terima")
     if len(t):
         t = t[t["tgl"].astype(str).str[:7] == bulan].copy()
+        if sebagian:
+            t = t[t["tgl"].map(_hari).isin(hs)]
         t["dept"] = t["dept"].replace("", "QC") if "dept" in t.columns else "QC"
         t = t[t["dept"] == dept_kode]
         t["jumlah"] = _angka(t["jumlah"])
@@ -157,6 +207,8 @@ def _isi_dept(bulan, dept_kode):
     a = laporan.afkir(bulan)
     if len(a):
         a = a[a["bagian"] == ("QC SK" if dept_kode == "SK" else "QC")]
+        if sebagian:
+            a = a[a["tgl"].map(_hari).isin(hs)]
         for lb, g in a.groupby("label"):
             k = SNI if label.adalah_sni(lb) else KE_NAMA.get(lb)
             if k in df.index:
@@ -168,6 +220,8 @@ def _isi_dept(bulan, dept_kode):
     if not ada_tot and len(s):
         cat.append("Kolom 'Afkir Total' tidak ditemukan di data SAP: O sampai S kosong.")
     s = s[s["dept"] == dept_kode]
+    if sebagian and len(s):
+        s = s[s["tgl"].map(_hari).isin(hs)]
     for r in s.itertuples():
         for lb in laporan.pasangan(r.label):
             k = SNI if lb == label.SNI else KE_NAMA.get(lb)
@@ -181,7 +235,7 @@ def _isi_dept(bulan, dept_kode):
             elif r.op in OP_AFKIR:
                 df.loc[k, OP_AFKIR[r.op]] += r.aftot
     # stok body akhir bulan (AG..AM)
-    body, info, lengkap = sisabody.akhir_bulan(bulan, dept_kode)
+    body, info, lengkap = ({}, True, True) if sebagian else sisabody.akhir_bulan(bulan, dept_kode)
     if not info:
         cat.append(f"Stok body akhir bulan ({dept_kode}) belum diupload.")
     elif not lengkap:
@@ -211,13 +265,13 @@ def _nama_body(tp):
     return [t] if t in NAMA else []
 
 
-def data_bulan(bulan, dept_pilih):
-    """(DataFrame lengkap, catatan). dept_pilih: 'QC' | 'SK' | 'GAB'."""
+def data_bulan(bulan, dept_pilih, hari=None):
+    """(DataFrame lengkap, catatan). dept_pilih: 'QC' | 'SK' | 'GAB'. hari: daftar tanggal (None = sebulan penuh)."""
     if dept_pilih == "GAB":
-        a, ca = _isi_dept(bulan, "QC")
-        b, cb = _isi_dept(bulan, "SK")
+        a, ca = _isi_dept(bulan, "QC", hari)
+        b, cb = _isi_dept(bulan, "SK", hari)
         return a + b, [f"QC: {x}" for x in ca] + [f"SK: {x}" for x in cb]
-    return _isi_dept(bulan, dept_pilih)
+    return _isi_dept(bulan, dept_pilih, hari)
 
 
 def hitung(df):

@@ -190,6 +190,9 @@ def baca_sk(f, nama=""):
 
 def simpan(bulan, pabrik, hasil, nama_file):
     """hasil = {dept: (total, harian)} dari baca_file. Data lama (bulan, pabrik, dept) diganti."""
+    for dept in hasil:  # upload ulang file bernama sama = menggantikan, walau pabrik terbaca lain
+        for tb in ("rencana_qc", "rencana_harian"):
+            _hapus_file(tb, bulan, dept, nama_file, keep_pabrik=str(pabrik))
     for dept, (d, h) in hasil.items():
         b = pd.DataFrame({"bulan": bulan, "pabrik": str(pabrik), "dept": dept, "type": d["type"], "periksa": d["periksa"],
                           "bagus": d["bagus"], "file": nama_file, "waktu": data.sekarang()})
@@ -198,15 +201,34 @@ def simpan(bulan, pabrik, hasil, nama_file):
         _ganti("rencana_harian", hh[KOLOM_HARI], bulan, pabrik, dept, ["bulan", "pabrik", "dept", "type", "tgl"])
 
 
+def _hapus_file(tabel, bulan, dept, nama_file, keep_pabrik):
+    """Hapus baris bulan+dept yang berasal dari file bernama sama tetapi pabrik berbeda (sisa upload lama yang pabriknya terbaca lain)."""
+    lama = data.baca_segar(tabel)
+    if lama.empty or "file" not in lama.columns and tabel == "rencana_qc":
+        return
+    q = lama[(lama["bulan"] == bulan) & (lama["dept"] == dept) & (lama["pabrik"].astype(str) != keep_pabrik)]
+    if tabel == "rencana_qc":
+        q = q[q["file"] == nama_file]
+        if len(q):
+            data.upsert(tabel, q.iloc[0:0], ["bulan", "pabrik", "dept", "type"], hapus=q[["bulan", "pabrik", "dept", "type"]])
+        return
+    # rencana_harian tidak menyimpan nama file: ikut hapus pabrik yang sama dengan baris rencana_qc yang dihapus
+    t = data.baca_segar("rencana_qc")
+    ada = {str(x) for x in t[(t["bulan"] == bulan) & (t["dept"] == dept)]["pabrik"]} if len(t) else set()
+    q = q[~q["pabrik"].astype(str).isin(ada)]
+    if len(q):
+        data.upsert(tabel, q.iloc[0:0], ["bulan", "pabrik", "dept", "type", "tgl"], hapus=q[["bulan", "pabrik", "dept", "type", "tgl"]])
+
+
 def _ganti(tabel, baru, bulan, pabrik, dept, kunci):
-    lama = data.baca(tabel)
+    lama = data.baca_segar(tabel)
     hapus = lama[(lama["bulan"] == bulan) & (lama["pabrik"].astype(str) == str(pabrik)) & (lama["dept"] == dept)] if len(lama) else None
     data.upsert(tabel, baru, kunci, hapus=hapus[kunci] if hapus is not None and len(hapus) else None)
 
 
 def harian(bulan, dept="QC"):
     """DataFrame[pabrik, type, tgl, jumlah] untuk bulan & dept."""
-    d = data.baca("rencana_harian")
+    d = data.baca_segar("rencana_harian")
     if d.empty:
         return d
     d = d[(d["bulan"] == bulan) & (d["dept"] == dept)].copy()
@@ -222,7 +244,7 @@ def ada():
 
 def per_type(bulan, dept="QC"):
     """{type: periksa} gabungan semua pabrik untuk bulan itu."""
-    d = data.baca("rencana_qc")
+    d = data.baca_segar("rencana_qc")
     if d.empty:
         return {}
     d = d[(d["bulan"] == bulan) & (d["dept"] == dept)].copy()

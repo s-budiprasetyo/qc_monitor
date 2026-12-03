@@ -628,6 +628,22 @@ def _saldo_pagi_hitung(tgl, ev):
     return dict(sal)
 
 
+def saldo_akhir_dept(tgl, dept):
+    """{label: stok sistem} gabungan Foreman + semua meja departemen dept pada AKHIR hari tgl (semua kejadian sampai tgl, termasuk shift sore/B).
+    Memakai ledger yang sama dengan Telusur Stok."""
+    ev, _t = _ledger_c(tgl)
+    sal = defaultdict(int)
+    for tg, o, jenis, lk, lb, v, *_k in ev:
+        if tg > tgl:
+            break
+        _terap(sal, jenis, lk, lb, v)
+    out = defaultdict(int)
+    for (lk, lb), n in sal.items():
+        if lk and n and (lk == foreman_dept(dept) or (not adalah_foreman(lk) and dept_lokasi(lk) == dept)):
+            out[lb] += n
+    return dict(out)
+
+
 def sistem_pagi(lokasi, tgl):
     return {lb: n for (lk, lb), n in saldo_pagi(tgl).items() if lk == lokasi and n != 0}
 
