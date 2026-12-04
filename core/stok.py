@@ -1015,7 +1015,24 @@ def opname_tanggal():
 
 
 # ---------------------------------------------------------------- hitung saldo
+_PEM_MEMO = {}
+
+
 def _pemakaian(sampai):
+    """Pcs bagus SAP harian (memo 20 detik per tanggal + versi data: dipakai ulang oleh tiap pembentukan ledger)."""
+    import time
+    k = (sampai, data.versi())
+    t = _PEM_MEMO.get(k)
+    if t and time.time() - t[0] < 20:
+        return t[1]
+    d = _pemakaian_hitung(sampai)
+    if len(_PEM_MEMO) > 8:
+        _PEM_MEMO.clear()
+    _PEM_MEMO[k] = (time.time(), d)
+    return d
+
+
+def _pemakaian_hitung(sampai):
     """Pcs bagus SAP harian: DataFrame[tgl, prn, label, bagus, nama] (mulai MULAI s/d sampai)."""
     out = []
     for b in pd.period_range(MULAI[:7], sampai[:7], freq="M"):
@@ -1064,6 +1081,17 @@ def _meja_operator(peta, idx, prn, tgl, mundur=14):
         if t < tgl:
             return lk if t >= batas else None
     return None
+
+
+def _peta_meja_label():
+    """(prn, tgl, label) -> lokasi: meja tempat operator MENERIMA label itu hari itu (yang terakhir menang).
+    Operator yang menerima beberapa type di meja berbeda dalam sehari: pemakaian tiap type harus memotong meja type itu, bukan meja terakhir yang ia input."""
+    out = {}
+    m = data.baca("label_meja")
+    if len(m):
+        for r in m.sort_values("waktu").itertuples():
+            out[(str(r.prn), r.tgl, r.label)] = lok(r.pabrik, str(r.meja))
+    return out
 
 
 def _idx_meja(peta):
@@ -1120,6 +1148,7 @@ def _ledger(sampai, abaikan=None):
                 ev.append((r.tgl, 3, "set", lk_, r.label, _int(r.aktual), ("SET", r.oleh, "hasil hitung aktual (ADJUST)", _jm(r.waktu))))
     pem = _pemakaian(sampai)
     peta = _peta_meja()
+    peta_lb = _peta_meja_label()
     idx = _idx_meja(peta)
     # afkir: dibebankan ke meja tempat afkir itu diinput (setiap baris input foreman punya pabrik dan meja sendiri)
     a = data.baca("label_afkir")
@@ -1214,7 +1243,7 @@ def _ledger(sampai, abaikan=None):
         else:
             bagian = [(None, False, bagus, bc, pr, pc)]
         for lk, tetap, bagus_, bc_, pr_, pc_ in bagian:
-            lk = lk or peta.get((r.prn, r.tgl))
+            lk = lk or peta_lb.get((str(r.prn), r.tgl, r.label)) or peta.get((r.prn, r.tgl))
             if lk and not tetap:
                 for urut, prx, bgx in ((2, pr_ - pc_, bagus_ - bc_), (SORE, pc_, bc_)):
                     if prx:
