@@ -352,12 +352,21 @@ def _hk_pilih(kp, prn, tgl, lb, pab=None, mej=None, saved=None, auto=None):
     if mej and cur_p:
         g = stok.periksa_simpan(tgl, prn, {lb: (cur_p, str(mej))}, _oleh())
         if g:
-            st.toast(g, icon="⚠️")
+            ss["hk_toast"] = (g, "⚠️")  # JANGAN tampilkan elemen (st.toast) di dalam callback: saat fragment rerun membuat halaman putih
         else:
             ss[f"{kp}_pab"] = cur_p
             ss[f"{kp}_mej"] = str(mej)
-            st.toast(f"{lb}: {cur_p} · Meja {mej} tersimpan", icon="✅")
+            ss["hk_toast"] = (f"{lb}: {cur_p} · Meja {mej} tersimpan", "✅")
     ss[f"{kp}_n"] = ss.get(f"{kp}_n", 0) + 1  # kunci popover berganti → tertutup lagi
+
+
+def _hk_pilih_w(kp, prn, tgl, lb, wkey, jenis, saved, auto):
+    """Callback pilihan pabrik/meja dari satu widget (segmented/pills): satu widget per kotak, bukan puluhan tombol."""
+    v = st.session_state.get(wkey)
+    if not v:  # klik ulang pilihan yang sama = batal pilih: cukup tutup popover
+        st.session_state[f"{kp}_n"] = st.session_state.get(f"{kp}_n", 0) + 1
+        return
+    _hk_pilih(kp, prn, tgl, lb, saved=saved, auto=auto, **{jenis: v})
 
 
 def _hk_nilai(kp, lb, saved, auto):
@@ -451,6 +460,9 @@ def _isi_hasil(bln, prn, tgl):
     bisa = boleh(prn) and (hari_lalu <= stok.HARI_PERIKSA or adm)
     W = [1.2, 1.1, 1.0, 0.6, 0.75, 0.7, 0.9, 0.85, 0.8, 0.9]
     st.markdown(_CSS_HK, unsafe_allow_html=True)
+    if st.session_state.get("hk_toast"):
+        _tt = st.session_state.pop("hk_toast")
+        st.toast(_tt[0], icon=_tt[1])
     with st.container(key="hk"):
         with st.container(key="hkh"):
             for c, t in zip(st.columns(W), ["PABRIK", "MEJA", "TYPE", "WARNA", "FORMING", "OP", "PERIKSA", "PCS BAGUS", "TARGET", "% HASIL"]):
@@ -480,9 +492,9 @@ def _isi_hasil(bln, prn, tgl):
                     with cs[0]:
                         with st.container(key=f"hk{gp}_p{i}_{n}"):
                             with st.popover(tp, width="stretch"):
-                                for p_ in label.PABRIK:
-                                    st.button(p_, key=f"{kp}_bp_{i}_{p_}_{n}", width="stretch", type="primary" if p_ == pab else "secondary",
-                                              on_click=_hk_pilih, args=(kp, prn, tgl, lb), kwargs=dict(pab=p_, saved=saved, auto=auto))
+                                wk = f"{kp}_sp_{i}_{n}"
+                                st.segmented_control("Pabrik", label.PABRIK, default=pab if pab in label.PABRIK else None, key=wk, label_visibility="collapsed",
+                                                     on_change=_hk_pilih_w, args=(kp, prn, tgl, lb, wk, "pab", saved, auto))
                     with cs[1]:
                         with st.container(key=f"hk{gm}_m{i}_{n}"):
                             with st.popover(tm, width="stretch"):
@@ -490,10 +502,9 @@ def _isi_hasil(bln, prn, tgl):
                                     st.caption("Pilih pabrik dulu.")
                                 else:
                                     dm = label.meja_daftar(pab)
-                                    for j in range(0, len(dm), 5):
-                                        for c_, m_ in zip(st.columns(5), dm[j:j + 5]):
-                                            c_.button(m_, key=f"{kp}_bm_{i}_{m_}_{n}", width="stretch", type="primary" if m_ == mej else "secondary",
-                                                      on_click=_hk_pilih, args=(kp, prn, tgl, lb), kwargs=dict(mej=m_, saved=saved, auto=auto))
+                                    wk = f"{kp}_pm_{i}_{n}"
+                                    st.pills("Meja", dm, default=str(mej) if mej and str(mej) in dm else None, key=wk, label_visibility="collapsed",
+                                             on_change=_hk_pilih_w, args=(kp, prn, tgl, lb, wk, "mej", saved, auto))
             cs[2].markdown(f"<span style='text-align:left'>{html.escape(r['type'])}</span>", unsafe_allow_html=True)
             cs[3].markdown(html.escape(r["warna"]) or "-")
             cs[4].markdown(html.escape(r["forming"]) or "-")
