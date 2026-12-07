@@ -1841,40 +1841,40 @@ def _telusuri(oleh):
     if cat:
         st.markdown("<div class='ts-cat'>" + " ".join(cat) + "</div>", unsafe_allow_html=True)
 
+    sj = _tgl_iso(sejak)
+    fm = t["foreman"]
+    dept_ = "SK" if wil == "QC SK" else "QC"
+
+    def _ok(lk):
+        if stok.adalah_foreman(lk):
+            return lk == fm
+        return stok.dept_lokasi(lk) == dept_ and (wil in ("QC (P1+P2)", "QC SK") or lk.startswith(wil + "|"))
+    trx, base, _bal = stok.transaksi_baris(lb, sj, stok.hari_ini(), _ok)
+
     def _n(v):
-        return "" if v in (None, "") or (isinstance(v, (int, float)) and v == 0) else f"{int(v):,}".replace(",", ".")
+        return "" if not v else f"{int(v):,}".replace(",", ".")
 
     def _n0(v):
-        return "" if v is None else f"{int(v):,}".replace(",", ".")
-    baris, gaya, hari = [], [], []
-    rows = t["rows"]
-    for i, r in enumerate(rows):
-        baris.append({"TANGGAL": f"{r['tgl'][8:10]}/{r['tgl'][5:7]}", "JAM": ("~" if r["perkiraan"] else "") + r["jam"], "STOK AWAL FOREMAN": _n0(r["fb"]), "SUMBER IN": r["src"],
-                      "IN": _n(r["inn"]), "KELUAR": _n(r["kel"]), "MEJA": r["meja"], "STOK AWAL MEJA": _n0(r["awal"]), "SAP": _n0(r["sap"]) if r["sap"] else "",
-                      "AFKIR": _n(r["afkir"]), "PINDAH / KOREKSI": (f"{r['lain']:+d}".replace("+", "+") if r["lain"] else ""), "SISA MEJA": _n0(r["sisa"]),
-                      "SISA TERAKHIR": _n0(r["tot"]), "SHIFT": r["shift"], "OPERATOR": r["op"], "KETERANGAN": r["ket"]})
-        gaya.append("mn" if r["mm"] else ("fm" if r["fm"] else ""))
-        hari.append(r)
-        akhir_hari = i + 1 == len(rows) or rows[i + 1]["tgl"] != r["tgl"]
-        if akhir_hari:
-            g = [x for x in rows if x["tgl"] == r["tgl"]]
-            baris.append({"TANGGAL": f"{r['tgl'][8:10]}/{r['tgl'][5:7]}", "JAM": "SUMMARY", "STOK AWAL FOREMAN": _n0(g[0]["fb"]), "SUMBER IN": "", "IN": _n(sum(x["inn"] for x in g)),
-                          "KELUAR": _n(sum(x["kel"] for x in g)), "MEJA": "", "STOK AWAL MEJA": _n0(sum(x["awal"] or 0 for x in g)), "SAP": _n0(sum(x["sap"] or 0 for x in g)),
-                          "AFKIR": _n(sum(x["afkir"] for x in g)), "PINDAH / KOREKSI": (f"{sum(x['lain'] for x in g):+d}" if sum(x["lain"] for x in g) else ""),
-                          "SISA MEJA": _n0(g[-1]["tot"] - g[-1]["fa"]), "SISA TERAKHIR": _n0(g[-1]["tot"]), "SHIFT": "", "OPERATOR": "",
-                          "KETERANGAN": "sisa meja = semua meja akhir hari; sisa terakhir = Foreman + semua meja"})
+        return f"{int(v):,}".replace(",", ".")
+    baris, gaya = [], []
+    kol = ["TANGGAL", "JAM", "POSISI", "STOK AWAL", "IN", "KELUAR", "SAP", "AFKIR", "KOREKSI", "SISA POSISI", "SISA TOTAL", "PIC", "KETERANGAN"]
+    for i, r in enumerate(trx):
+        ket = r["ket"] + (" · jam perkiraan" if r["perkiraan"] else "")
+        baris.append({"TANGGAL": f"{r['tgl'][8:10]}/{r['tgl'][5:7]}", "JAM": ("~" if r["perkiraan"] else "") + r["jam"], "POSISI": stok.lok_nama(r["lk"]), "STOK AWAL": _n0(r["awal"]),
+                      "IN": _n(r["masuk"]), "KELUAR": _n(r["keluar"]), "SAP": _n(r["sap"]), "AFKIR": _n(r["afkir"]), "KOREKSI": (f"{r['koreksi']:+d}" if r["koreksi"] else ""),
+                      "SISA POSISI": _n0(r["sisa"]), "SISA TOTAL": _n0(r["tot"]), "PIC": r["pic"] or "–", "KETERANGAN": ket})
+        gaya.append("mn" if r["sisa"] < 0 and not stok.adalah_foreman(r["lk"]) else ("fm" if r["sisa"] < 0 else ""))
+        if i + 1 == len(trx) or trx[i + 1]["tgl"] != r["tgl"]:
+            g = [x for x in trx if x["tgl"] == r["tgl"]]
+            baris.append({"TANGGAL": f"{r['tgl'][8:10]}/{r['tgl'][5:7]}", "JAM": "RINGKAS", "POSISI": "TOTAL HARI INI", "STOK AWAL": "", "IN": _n(sum(x["masuk"] for x in g)),
+                          "KELUAR": _n(sum(x["keluar"] for x in g)), "SAP": _n(sum(x["sap"] for x in g)), "AFKIR": _n(sum(x["afkir"] for x in g)),
+                          "KOREKSI": (f"{sum(x['koreksi'] for x in g):+d}" if sum(x["koreksi"] for x in g) else ""), "SISA POSISI": "", "SISA TOTAL": _n0(g[-1]["tot"]), "PIC": "",
+                          "KETERANGAN": "total sisa semua posisi (Foreman + meja) akhir hari"})
             gaya.append("sm")
-            # hari tanpa transaksi (sampai tanggal berikutnya yang ada transaksi / sampai hari ini): saldo terbawa
-            nxt = rows[i + 1]["tgl"] if i + 1 < len(rows) else (date.fromisoformat(stok.hari_ini()) + timedelta(days=1)).isoformat()
-            d_ = date.fromisoformat(r["tgl"]) + timedelta(days=1)
-            while d_.isoformat() < nxt:
-                if d_.isoformat() <= stok.hari_ini():
-                    baris.append({"TANGGAL": f"{d_.day:02d}/{d_.month:02d}", "JAM": "SUMMARY", "STOK AWAL FOREMAN": _n0(g[-1]["fa"]), "SUMBER IN": "", "IN": "", "KELUAR": "", "MEJA": "",
-                                  "STOK AWAL MEJA": "", "SAP": "", "AFKIR": "", "PINDAH / KOREKSI": "", "SISA MEJA": _n0(g[-1]["tot"] - g[-1]["fa"]), "SISA TERAKHIR": _n0(g[-1]["tot"]),
-                                  "SHIFT": "", "OPERATOR": "", "KETERANGAN": "tidak ada transaksi label; saldo terbawa dari hari sebelumnya"})
-                    gaya.append("sm")
-                d_ += timedelta(days=1)
-    df = pd.DataFrame(baris)
+    if not baris:
+        st.caption("Tidak ada transaksi untuk type ini pada rentang itu.")
+        return
+    df = pd.DataFrame(baris, columns=kol)
 
     def _gaya(x):
         g = pd.DataFrame("", index=x.index, columns=x.columns)
@@ -1885,19 +1885,18 @@ def _telusuri(oleh):
                 g.iloc[i, :] = "background-color:#fff3e0"
             elif kls == "sm":
                 g.iloc[i, :] = "background-color:#fff7d6;font-weight:800"
-        g["SISA TERAKHIR"] = g["SISA TERAKHIR"] + ";font-weight:800"
-        g["MEJA"] = g["MEJA"] + ";font-weight:700;color:#0b3d91"
+        g["SISA TOTAL"] = g["SISA TOTAL"] + ";font-weight:800"
+        g["POSISI"] = g["POSISI"] + ";font-weight:700;color:#0b3d91"
         return g
-    LB = {"STOK AWAL FOREMAN": 150, "IN": 70, "KELUAR": 80, "STOK AWAL MEJA": 130, "SAP": 70, "AFKIR": 70, "PINDAH / KOREKSI": 140, "SISA MEJA": 100, "SISA TERAKHIR": 120}
+    LB = {"STOK AWAL": 95, "IN": 70, "KELUAR": 80, "SAP": 70, "AFKIR": 70, "KOREKSI": 90, "SISA POSISI": 105, "SISA TOTAL": 105}
     ang = {c_: st.column_config.TextColumn(c_, alignment="right", width=w_) for c_, w_ in LB.items()}
     st.dataframe(df.style.apply(_gaya, axis=None), hide_index=True, width="stretch", height=min(60 + 36 * len(df), 620),
-                 column_config={"TANGGAL": st.column_config.TextColumn("TANGGAL", pinned=True, width=70), "JAM": st.column_config.TextColumn("JAM", width=90),
-                                "SUMBER IN": st.column_config.TextColumn("SUMBER IN", width=100), "MEJA": st.column_config.TextColumn("MEJA", width=80),
-                                "SHIFT": st.column_config.TextColumn("SHIFT", width=60), "OPERATOR": st.column_config.TextColumn("OPERATOR", width=160),
-                                "KETERANGAN": st.column_config.TextColumn("KETERANGAN", width=340), **ang})
-    st.caption("Urutan baris dalam satu hari mengikuti JAM transaksi. Tanda ~ = jam perkiraan (awal shift: B 07:00, C 13:00) karena pemakaian SAP tidak punya jam. "
-               "Merah = sisa meja minus; oranye = stok Foreman minus saat keluar tercatat (bisa karena Packing / koreksi belum dicatat). Baris sesudah minus tetap tampil. "
-               "STOK AWAL MEJA otomatis dari sisa meja yang sama sebelumnya; PINDAH / KOREKSI = pindah meja, hasil hitung aktual (ADJUST), koreksi.")
+                 column_config={"TANGGAL": st.column_config.TextColumn("TANGGAL", pinned=True, width=75), "JAM": st.column_config.TextColumn("JAM", width=75),
+                                "POSISI": st.column_config.TextColumn("POSISI", width=150), "PIC": st.column_config.TextColumn("PIC", width=160),
+                                "KETERANGAN": st.column_config.TextColumn("KETERANGAN", width=380), **ang})
+    st.caption("Satu baris = satu transaksi, urut JAM. Tiap baris menunjukkan posisinya sendiri: STOK AWAL + IN − KELUAR − SAP − AFKIR ± KOREKSI = SISA POSISI. "
+               "Pemakaian SAP / afkir operator digabung di barisnya pada meja itu. SISA TOTAL = Foreman + semua meja sesudah baris itu. PIC = yang memindah / menerima / memakai. "
+               "Merah = sisa meja minus; oranye = sisa Foreman minus. ~ = jam perkiraan (SAP tidak punya jam).")
 
 
 def _tambah_stok_masuk(oleh, wil, lb0):

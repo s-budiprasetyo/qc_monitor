@@ -135,80 +135,93 @@ _NAMA_GRUP = {"MASUK": "MASUK", "KELUAR": "KELUAR", "SAP": "PAKAI SAP", "AFKIR":
 
 @st.dialog("RINCIAN STOK LABEL", width="large")
 def _dlg_rincian(lb, tg0, dept_):
-    """Telusur satu type pada satu hari: stok awal -> masuk/keluar/pakai SAP/afkir/koreksi -> sisa, per lokasi dan karyawan."""
+    """Rincian satu type pada satu hari: satu baris = satu transaksi per posisi (Foreman / meja), diawali baris stok awal,
+    diakhiri baris SISA per posisi, dan TOTAL SISA HARI INI (sama dengan angka di matriks)."""
     tg = st.session_state.get("rc_tg", tg0)
     if st.session_state.get("rc_dasar") != (lb, tg0):
         st.session_state["rc_dasar"] = (lb, tg0)
         tg = tg0
     d_ = date.fromisoformat(tg)
-    n1, n2, n3 = st.columns([1, 3, 1], vertical_alignment="center")
-    if n1.button("◀ Sebelumnya", key="rc_prev", width="stretch", disabled=d_ <= date.fromisoformat(stok.MULAI)):
-        st.session_state["rc_tg"] = (d_ - timedelta(days=1)).isoformat()
+    kemarin, besok = d_ - timedelta(days=1), d_ + timedelta(days=1)
+    n1, n2, n3 = st.columns([1, 2, 1], vertical_alignment="center")
+    if n1.button(f"◀ Sebelumnya ({kemarin.strftime('%d-%m')})", key="rc_prev", width="stretch", disabled=d_ <= date.fromisoformat(stok.MULAI)):
+        st.session_state["rc_tg"] = kemarin.isoformat()
         st.rerun(scope="fragment")
     n2.markdown(f"<div style='text-align:center'><span style='font-size:1.5rem;font-weight:800;color:#0b3d91'>{html.escape(lb)}</span><br>"
-                f"<b>{d_.strftime('%d-%m-%Y')}</b> · stok akhir hari (setelah pemakaian)</div>", unsafe_allow_html=True)
-    if n3.button("Berikutnya ▶", key="rc_next", width="stretch", disabled=d_ >= hari_ini):
-        st.session_state["rc_tg"] = (d_ + timedelta(days=1)).isoformat()
+                f"<b>{d_.strftime('%d-%m-%Y')}</b> · satu baris = satu transaksi</div>", unsafe_allow_html=True)
+    if n3.button(f"Berikutnya ({besok.strftime('%d-%m')}) ▶", key="rc_next", width="stretch", disabled=d_ >= hari_ini):
+        st.session_state["rc_tg"] = besok.isoformat()
         st.rerun(scope="fragment")
+    rows, base, bal = stok.transaksi_baris(lb, tg, tg, lambda lk: stok.dept_cocok(lk, dept_))
     r = stok.rincian(tg, lb)
-    pic = stok.pic_meja(tg)
-    lokasi = {lk for lk, _l in list(r["awal"]) + list(r["akhir"]) if stok.dept_cocok(lk, dept_)} | {k[0] for k in r["kejadian"] if stok.dept_cocok(k[0], dept_)}
-    if not lokasi:
-        st.info("Tidak ada stok maupun pergerakan type ini pada tanggal tersebut.")
-    baris, tot = [], {g: 0 for g in stok.GRUP}
-    tot["awal"] = tot["sisa"] = 0
-    for lk in lokasi:
-        aw = r["awal"].get((lk, lb), 0)
-        sisa = r["akhir"].get((lk, lb), 0)
-        g = {x: 0 for x in stok.GRUP}
-        nama = []
-        for k in r["kejadian"]:
-            if k[0] == lk:
-                g[k[1]] += k[4]
-                if k[2] and k[2] not in nama:
-                    nama.append(k[2])
-        if not stok.adalah_foreman(lk):
-            nama += [x for x in pic.get(lk, []) if x not in nama]
-        cat = "⚠ MINUS — telusuri kejadian di bawah" if sisa < 0 else ""
-        baris.append({"lk": lk, "posisi": _lok_baca(lk), "nama": ", ".join(nama) if nama else "–", "aw": aw, **g, "sisa": sisa, "cat": cat})
-        tot["awal"] += aw
-        tot["sisa"] += sisa
-        for x in stok.GRUP:
-            tot[x] += g[x]
+    tp = r["tanpa"]
+    lokasi = set(base) | {x["lk"] for x in rows}
 
-    def _u(b):
-        lk = b["lk"]
+    def _u(lk):
         if stok.adalah_foreman(lk):
-            return (0, 0, 0)
+            return (0, 0 if lk == stok.FOREMAN else 1, 0)
         pb, mj = stok._lok_pisah(lk)
         return (1, list(label.PABRIK).index(pb) if pb in label.PABRIK else 9, int(mj) if str(mj).isdigit() else 999)
-    baris.sort(key=_u)
-    sg = lambda v: ("+" if v > 0 else "") + _f(v) if v else "–"
     sv = lambda v: ("+" if v > 0 else "") + _f(v)
-    st.markdown(f"**STOK AWAL {_f(tot['awal'])}** (sisa hari sebelumnya) &nbsp;|&nbsp; MASUK {sv(tot['MASUK'])} &nbsp;|&nbsp; KELUAR {sv(tot['KELUAR'])} &nbsp;|&nbsp; "
-                f"PAKAI SAP {sv(tot['SAP'])} &nbsp;|&nbsp; AFKIR {sv(tot['AFKIR'])} &nbsp;|&nbsp; KOREKSI {sv(tot['KOREKSI'])} &nbsp;|&nbsp; **SISA {_f(tot['sisa'])}**")
+    kolom = ["POSISI", "JAM", "PIC / KARYAWAN", "AWAL", "MASUK", "KELUAR", "PAKAI SAP", "AFKIR", "KOREKSI", "SISA", "CATATAN"]
+    baris, gaya = [], []
+    kosong = {k_: "" for k_ in kolom}
+    sub = []
+    if not lokasi:
+        st.info("Tidak ada stok maupun pergerakan type ini pada tanggal tersebut.")
+    for lk in sorted(lokasi, key=_u):
+        nm = _lok_baca(lk)
+        aw = base.get(lk, 0)
+        if aw:
+            baris.append({**kosong, "POSISI": nm, "PIC / KARYAWAN": f"(sisa {kemarin.strftime('%d/%m')})", "AWAL": _f(aw), "SISA": _f(aw),
+                          "CATATAN": "Stok awal" + (" — sudah minus" if aw < 0 else "")})
+            gaya.append("aw")
+        for x in [x for x in rows if x["lk"] == lk]:
+            net = lambda v: (_f(v) if v else "")
+            cat = x["ket"] + ((" · jam perkiraan" if x["perkiraan"] else ""))
+            if x["sisa"] < 0 and x["awal"] >= 0:
+                cat = "⚠ MINUS (stok hanya " + _f(x["awal"]) + ") · " + cat
+            baris.append({"POSISI": nm, "JAM": ("~" if x["perkiraan"] else "") + x["jam"], "PIC / KARYAWAN": x["pic"] or "–", "AWAL": _f(x["awal"]), "MASUK": net(x["masuk"]),
+                          "KELUAR": net(x["keluar"]), "PAKAI SAP": net(x["sap"]), "AFKIR": net(x["afkir"]), "KOREKSI": (sv(x["koreksi"]) if x["koreksi"] else ""),
+                          "SISA": _f(x["sisa"]), "CATATAN": cat})
+            gaya.append("mn" if x["sisa"] < 0 else "")
+        sisa = bal.get(lk, 0)
+        mm = [x for x in rows if x["lk"] == lk]
+        rumus = " ".join([_f(aw)] + [f"{'+' if t_ > 0 else '−'} {_f(abs(t_))}" for t_ in
+                                     [x["masuk"] - x["keluar"] - x["sap"] - x["afkir"] + x["koreksi"] for x in mm] if t_]) if (aw or mm) else ""
+        baris.append({**kosong, "POSISI": f"SISA {nm.upper()}", "SISA": _f(sisa), "CATATAN": rumus})
+        gaya.append("sm-")
+        sub.append(sisa)
+    total = sum(sub)
+    if lokasi:
+        baris.append({**kosong, "POSISI": "TOTAL SISA HARI INI", "SISA": _f(total), "CATATAN": " + ".join(_f(v) if v >= 0 else f"({_f(v)})" for v in sub) + f" = {_f(total)}"})
+        gaya.append("tot")
+    st.markdown(f"**STOK AWAL {_f(sum(base.values()))}** (sisa hari sebelumnya) &nbsp;|&nbsp; **TOTAL SISA HARI INI {_f(total)}**"
+                + ("  <span style='color:#b3261e;font-weight:800'>⚠ ada posisi minus</span>" if any(v < 0 for v in sub) else ""), unsafe_allow_html=True)
     if baris:
-        x = pd.DataFrame({"POSISI": [b["posisi"] for b in baris], "KARYAWAN": [b["nama"] for b in baris], "AWAL": [_f(b["aw"]) for b in baris],
-                          "MASUK": [sg(b["MASUK"]) for b in baris], "KELUAR": [sg(b["KELUAR"]) for b in baris],
-                          "PAKAI SAP": [sg(b["SAP"]) for b in baris], "AFKIR": [sg(b["AFKIR"]) for b in baris],
-                          "KOREKSI": [sg(b["KOREKSI"]) for b in baris], "SISA": [_f(b["sisa"]) for b in baris], "CATATAN": [b["cat"] for b in baris]})
-        num = [b["sisa"] for b in baris]
-        st.dataframe(x.style.apply(lambda c: ["color:#b3261e;font-weight:800" if num[i] < 0 else "font-weight:700" for i in range(len(c))] if c.name == "SISA" else [""] * len(c)),
-                     hide_index=True, width="stretch", height=min(62 + 36 * len(x), 400),
-                     column_config={**{k: st.column_config.TextColumn(k, alignment="right", width="small") for k in ["AWAL", "MASUK", "KELUAR", "PAKAI SAP", "AFKIR", "KOREKSI", "SISA"]},
-                                    "POSISI": st.column_config.TextColumn("POSISI", width="medium"), "KARYAWAN": st.column_config.TextColumn("KARYAWAN", width="medium")})
-    kj = [k for k in r["kejadian"] if stok.dept_cocok(k[0], dept_)]
-    if kj:
-        st.markdown("**KEJADIAN HARI ITU** (dasar penelusuran)")
-        y = pd.DataFrame({"POSISI": [_lok_baca(k[0]) for k in kj], "KEJADIAN": [_NAMA_GRUP[k[1]] + " · " + k[3] for k in kj],
-                          "KARYAWAN / PENGINPUT": [k[2] or "–" for k in kj], "JUMLAH": [sg(k[4]) for k in kj]})
-        st.dataframe(y, hide_index=True, width="stretch", height=min(62 + 36 * len(y), 320),
-                     column_config={"JUMLAH": st.column_config.TextColumn("JUMLAH", alignment="right", width="small")})
-    tp = r["tanpa"]
+        x = pd.DataFrame(baris, columns=kolom)
+
+        def _g(df):
+            g = pd.DataFrame("", index=df.index, columns=df.columns)
+            for i, k_ in enumerate(gaya):
+                if k_ == "tot":
+                    g.iloc[i, :] = "background-color:#0b3d91;color:#fff;font-weight:800"
+                elif k_ == "sm-":
+                    g.iloc[i, :] = "background-color:#e8f0fc;font-weight:800;color:#0b3d91"
+                elif k_ == "aw":
+                    g.iloc[i, :] = "background-color:#f4f6fa;color:#5b7399"
+                elif k_ == "mn":
+                    g.iloc[i, :] = "background-color:#ffe3e3;color:#b3261e"
+            return g
+        st.dataframe(x.style.apply(_g, axis=None), hide_index=True, width="stretch", height=min(62 + 36 * len(x), 560),
+                     column_config={**{k_: st.column_config.TextColumn(k_, alignment="right", width=82) for k_ in ["AWAL", "MASUK", "KELUAR", "PAKAI SAP", "AFKIR", "KOREKSI", "SISA"]},
+                                    "POSISI": st.column_config.TextColumn("POSISI", width=150, pinned=True), "JAM": st.column_config.TextColumn("JAM", width=62),
+                                    "PIC / KARYAWAN": st.column_config.TextColumn("PIC / KARYAWAN", width=170), "CATATAN": st.column_config.TextColumn("CATATAN", width=380)})
     if len(tp):
         st.warning("Pemakaian SAP belum terpetakan ke meja (operator belum punya alamat meja hari itu), jadi tidak mengurangi stok meja mana pun: "
                    + "; ".join(f"{n} {_f(v)} pcs" for n, v in zip(tp["nama"], tp["n"])))
-    st.caption("SISA hari ini otomatis menjadi STOK AWAL hari berikutnya. Koreksi = selisih hasil hitung aktual (ADJUST) terhadap stok sistem, atau koreksi saat pindah meja.")
+    st.caption("Satu baris = satu transaksi. Pemakaian SAP / afkir operator digabung di barisnya pada posisi itu. SISA tiap baris = AWAL + MASUK − KELUAR − SAP − AFKIR ± KOREKSI. "
+               "Hari ini SISA otomatis menjadi stok awal besok. ~ = jam perkiraan (SAP tidak punya jam).")
 
 
 def _tab_harian():
@@ -550,7 +563,7 @@ def _tab_meja():
         _dlg_meja(lk, tg)
 
 
-tH, t0, t1, t2 = st.tabs(["PER TANGGAL", "DI MANA SAJA", "TOTAL PER LABEL", "PER MEJA"])
+t2, tH, t0, t1 = st.tabs(["PER MEJA", "PER TYPE", "DI MANA SAJA", "TOTAL PER LABEL"])
 with tH:
     _tab_harian()
 with t0:

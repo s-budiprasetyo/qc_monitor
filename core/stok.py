@@ -2244,6 +2244,83 @@ def telusur_tabel(label_, wilayah, sejak=None, sampai=None):
             "minus_foreman": mf, "habis": habis, "foreman": fm}
 
 
+def _ket_baris(kat, info, nama):
+    """Keterangan satu transaksi dalam kalimat tegas (tujuan / asal ditulis lengkap: Meja N · Pabrik N)."""
+    info = re.sub(r"\s*\([^)]*\)\s*$", "", info or "")  # buang "(nama operator)" di ujung; nama sudah di kolom PIC
+    if kat == "KIRIM_MEJA":
+        return re.sub(r"^keluar ke", "Dipindah ke", info)
+    if kat == "TERIMA_MEJA":
+        return "Label diterima di meja (dari Foreman)"
+    if kat in ("PINDAH_KELUAR", "PINDAH_MASUK", "PM_KELUAR", "PM_MASUK", "DISTR_KELUAR", "DISTR_MASUK"):
+        t = re.sub(r"^dibawa ke", "Dibawa operator ke", info)
+        t = re.sub(r"^dibawa dari", "Dibawa operator dari", t)
+        return t[:1].upper() + t[1:]
+    if kat == "TERIMA":
+        return "Diterima dari " + (info[0].lower() + info[1:] if info and not info.startswith("label diterima") else "Packing")
+    if kat in ("SET", "PM_KOREKSI", "RESET", "SAPU_MASUK", "SAPU_KELUAR"):
+        return _KAT_TEKS.get(kat, kat)
+    return (info[:1].upper() + info[1:]) if info else _KAT_TEKS.get(kat, kat)
+
+
+def transaksi_baris(lb, sejak, sampai, lokasi_ok=None):
+    """Satu type label, satu baris = satu transaksi (pemakaian SAP / afkir digabung ke baris operator yang sama di posisi itu).
+    Dipakai halaman laporan QC (rincian satu hari) dan Telusuri stok foreman (rentang tanggal), jadi angkanya pasti sama.
+    Return (rows, base, bal): rows urut (tanggal, waktu kejadian) tiap dict(tgl, lk, jam, perkiraan, pic, awal, masuk, keluar, sap, afkir, koreksi, sisa, tot, ket, kat);
+    base = {lokasi: saldo sebelum `sejak`}; bal = {lokasi: saldo akhir `sampai`}; awal / sisa = saldo posisi itu sebelum / sesudah baris; tot = total semua posisi sesudah baris."""
+    lokasi_ok = lokasi_ok or (lambda lk: True)
+    ev, _t = _ledger_c(sampai)
+    sal, base, items, sq = defaultdict(int), None, [], 0
+    for tg, o, jenis, lk, l2, v, *k in ev:
+        if tg > sampai:
+            break
+        if tg >= sejak and base is None:
+            base = {kk[0]: n for kk, n in sal.items() if kk[1] == lb and n and lokasi_ok(kk[0])}
+        if tg >= sejak:
+            kat, nama, info = (list(k[0][:3]) + ["", "", ""])[:3] if k else ("", "", "")
+            sisi = 0 if o < 3 else (1 if o == 3 else 2)
+            if jenis == "reset":
+                for kk in [kk for kk in sal if kk[0].startswith(lk + "|") and kk[1] == lb and sal[kk] and lokasi_ok(kk[0])]:
+                    sq += 1
+                    items.append(dict(tgl=tg, lk=kk[0], kat="RESET", nama=nama, info=info, dv=-sal[kk], jam="", sisi=sisi, seq=sq, o=o))
+            elif l2 == lb and lokasi_ok(lk):
+                sq += 1
+                items.append(dict(tgl=tg, lk=lk, kat=kat, nama=nama, info=info, dv=(v - sal.get((lk, l2), 0)) if jenis == "set" else v, jam=_jam_ket(k), sisi=sisi, seq=sq, o=o))
+        _terap(sal, jenis, lk, l2, v)
+    if base is None:
+        base = {kk[0]: n for kk, n in sal.items() if kk[1] == lb and n and lokasi_ok(kk[0])}
+    rows, per = [], defaultdict(list)
+    for it in items:
+        kat, dv = it["kat"], it["dv"]
+        grup = _GRUP.get(kat, "KOREKSI")
+        if grup in ("SAP", "AFKIR"):
+            tujuan = next((r for r in reversed(per[(it["tgl"], it["lk"])]) if r["pic"] == it["nama"] and r["sisi"] == it["sisi"] and r["grup"] in ("MASUK", "KELUAR", "SAP", "AFKIR")), None)
+            if tujuan is not None:
+                tujuan["sap" if grup == "SAP" else "afkir"] += -dv
+                tambah = " · pakai SAP pcs bagus" if grup == "SAP" else " · afkir"
+                if tambah not in tujuan["ket"]:
+                    tujuan["ket"] += tambah
+                continue
+        r = dict(tgl=it["tgl"], lk=it["lk"], jam=it["jam"], pic=it["nama"], masuk=max(dv, 0) if grup in ("MASUK", "KELUAR") else 0, keluar=max(-dv, 0) if grup in ("MASUK", "KELUAR") else 0,
+                 sap=-dv if grup == "SAP" else 0, afkir=-dv if grup == "AFKIR" else 0, koreksi=dv if grup == "KOREKSI" else 0, ket=_ket_baris(kat, it["info"], it["nama"]),
+                 kat=kat, grup=grup, sisi=it["sisi"], seq=it["seq"], o=it["o"])
+        if grup in ("SAP", "AFKIR"):
+            r["ket"] = _KAT_TEKS.get(kat, kat) + (" (belum ada input afkir foreman)" if "belum ada input" in (it["info"] or "") else "")
+        rows.append(r)
+        per[(it["tgl"], it["lk"])].append(r)
+    DEF = {0: "07:00", 1: "13:00", 2: "13:00"}
+    for r in rows:
+        r["perkiraan"] = not r["jam"]
+        r["jam"] = r["jam"] or DEF[r["sisi"]]
+    rows.sort(key=lambda r: (r["tgl"], r["sisi"], r["jam"], r["seq"]))
+    bal = defaultdict(int, base)
+    for r in rows:
+        r["awal"] = bal[r["lk"]]
+        bal[r["lk"]] += r["masuk"] - r["keluar"] - r["sap"] - r["afkir"] + r["koreksi"]
+        r["sisa"] = bal[r["lk"]]
+        r["tot"] = sum(bal.values())
+    return rows, base, dict(bal)
+
+
 def stok_masuk_simpan(tgl, dept, sumber, baris, catatan, oleh):
     """Tambah stok masuk ke Foreman dept (QC | SK). sumber: Packing | Gudang konsumen (tambah baru) | Dari SK / Dari QC (distribusi dari Foreman lawan). Return galat atau None."""
     baris = [(lb, _int(n)) for lb, n in baris if lb and _int(n) > 0]
