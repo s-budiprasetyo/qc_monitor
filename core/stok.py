@@ -2244,13 +2244,13 @@ def telusur_tabel(label_, wilayah, sejak=None, sampai=None):
             "minus_foreman": mf, "habis": habis, "foreman": fm}
 
 
-def _ket_baris(kat, info, nama):
+def _ket_baris(kat, info, nama, dv=0):
     """Keterangan satu transaksi dalam kalimat tegas (tujuan / asal ditulis lengkap: Meja N · Pabrik N)."""
     info = re.sub(r"\s*\([^)]*\)\s*$", "", info or "")  # buang "(nama operator)" di ujung; nama sudah di kolom PIC
-    if kat == "KIRIM_MEJA":
-        return re.sub(r"^keluar ke", "Dipindah ke", info)
+    if kat == "KIRIM_MEJA":  # jumlah input label negatif = label kembali ke Foreman dari meja itu
+        return re.sub(r"^keluar ke", "Diterima dari" if dv > 0 else "Dipindah ke", info)
     if kat == "TERIMA_MEJA":
-        return "Label diterima di meja (dari Foreman)"
+        return "Label dikembalikan ke Foreman" if dv < 0 else "Label diterima di meja (dari Foreman)"
     if kat in ("PINDAH_KELUAR", "PINDAH_MASUK", "PM_KELUAR", "PM_MASUK", "DISTR_KELUAR", "DISTR_MASUK"):
         t = re.sub(r"^dibawa ke", "Dibawa operator ke", info)
         t = re.sub(r"^dibawa dari", "Dibawa operator dari", t)
@@ -2301,7 +2301,7 @@ def transaksi_baris(lb, sejak, sampai, lokasi_ok=None):
                     tujuan["ket"] += tambah
                 continue
         r = dict(tgl=it["tgl"], lk=it["lk"], jam=it["jam"], pic=it["nama"], masuk=max(dv, 0) if grup in ("MASUK", "KELUAR") else 0, keluar=max(-dv, 0) if grup in ("MASUK", "KELUAR") else 0,
-                 sap=-dv if grup == "SAP" else 0, afkir=-dv if grup == "AFKIR" else 0, koreksi=dv if grup == "KOREKSI" else 0, ket=_ket_baris(kat, it["info"], it["nama"]),
+                 sap=-dv if grup == "SAP" else 0, afkir=-dv if grup == "AFKIR" else 0, koreksi=dv if grup == "KOREKSI" else 0, ket=_ket_baris(kat, it["info"], it["nama"], dv),
                  kat=kat, grup=grup, sisi=it["sisi"], seq=it["seq"], o=it["o"])
         if grup in ("SAP", "AFKIR"):
             r["ket"] = _KAT_TEKS.get(kat, kat) + (" (belum ada input afkir foreman)" if "belum ada input" in (it["info"] or "") else "")
