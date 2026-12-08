@@ -35,11 +35,23 @@ def _n(x):
 hari_ini = datetime.now(data.WIB).date()
 st.markdown("<div class='lp-judul'>STOK LABEL</div><div class='lp-sub'>Stok label = stok Foreman + stok di tiap meja. "
             "Stok meja = label diterima operator ± pemindahan − pcs bagus SAP − label afkir (semua kategori).</div>", unsafe_allow_html=True)
-c1, c2 = st.columns([1.3, 2.7], vertical_alignment="bottom")
+def _segarkan_stok():
+    """Buang semua tembolok data + hitungan stok supaya perbaikan (hapus / ubah / ADJUST) langsung terbaca dari Sheet, tanpa muat ulang halaman / login ulang."""
+    data._tembolok().clear()
+    stok._bersih()
+    stok._PEM_MEMO.clear()
+    _cek_adjust.clear()
+    st.session_state["st_segar_jam"] = datetime.now(data.WIB).strftime("%H:%M:%S")
+
+
+c1, c2, c3 = st.columns([1.3, 2.2, 0.9], vertical_alignment="bottom")
 tgl = c1.date_input("Stok per tanggal (akhir hari)", value=hari_ini, min_value=datetime.strptime(stok.MULAI, "%Y-%m-%d").date(),
                     max_value=hari_ini, format="DD/MM/YYYY", key="st_tgl")
 dept_pil = c2.segmented_control("Departemen", ["QC", "SK", "Gabungan QC + SK"], default="QC", key="st_dept", label_visibility="collapsed") or "QC"
 dept = {"QC": "QC", "SK": "SK"}.get(dept_pil)
+c3.button("↻ Segarkan", key="st_segar", width="stretch", on_click=_segarkan_stok, help="Baca ulang data terbaru dari Sheet (setelah memperbaiki minus / ADJUST)")
+if st.session_state.get("st_segar_jam"):
+    c3.caption(f"Dibaca ulang {st.session_state['st_segar_jam']}")
 tgl_s = tgl.strftime("%Y-%m-%d")
 
 
