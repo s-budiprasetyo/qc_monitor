@@ -2322,6 +2322,90 @@ def transaksi_baris(lb, sejak, sampai, lokasi_ok=None):
     return rows, base, dict(bal)
 
 
+def tindakan_daftar(tgl, lb):
+    """Semua tindakan yang diinput pada satu tanggal untuk satu type (label diterima operator, pindah label, stok masuk Foreman, distribusi, pindah meja, afkir), urut jam.
+    Return list dict(kunci, jenis, jam, posisi, lokasi[], pic, jumlah, ket, delta{lokasi: perubahan stok bila DIHAPUS} | None, ref). Dipakai tab 'Hapus tindakan'."""
+    data.muat(["label_terima", "label_distribusi", "label_meja", "label_pindah", "label_afkir", "label_pindahmeja"])
+    out = []
+
+    def _pic(x):
+        return str(x or "").split(" (")[0].strip()
+
+    def _jm5(w):
+        return str(w or "")[:5]
+    d = data.baca("label_meja")
+    if len(d):
+        for r in d[(d["tgl"] == tgl) & (d["label"] == lb)].itertuples():
+            n, lk = _int(r.jumlah), lok(r.pabrik, str(r.meja))
+            fm = foreman_dept(dept_pabrik(r.pabrik))
+            out.append(dict(kunci=f"meja|{r.id}", jenis="Label diterima", jam=_jm5(r.waktu), posisi=lok_nama(lk), lokasi=[lk, fm], pic=r.nama or _pic(r.oleh), jumlah=n,
+                            ket="Label dikembalikan ke Foreman (jumlah minus / koreksi)" if n < 0 else f"Label diterima di meja (dari {lok_nama(fm)})", delta={lk: -n, fm: n}, ref={"kind": "meja", "id": r.id}))
+    d = data.baca("label_pindah")
+    if len(d):
+        for r in d[(d["tgl"] == tgl) & (d["label"] == lb)].itertuples():
+            n = _int(r.jumlah)
+            dari = lok(r.dari_pabrik, str(r.dari_meja))
+            ke = foreman_dept(dept_pabrik(r.dari_pabrik)) if not r.ke_pabrik else lok(r.ke_pabrik, str(r.ke_meja))
+            out.append(dict(kunci=f"pindah|{r.id}", jenis="Pindah label", jam=_jm5(r.waktu), posisi=f"{lok_nama(dari)} → {lok_nama(ke)}", lokasi=[dari, ke], pic=_pic(r.oleh), jumlah=n,
+                            ket=f"Dipindah dari {lok_nama(dari)} ke {lok_nama(ke)}", delta={dari: n, ke: -n}, ref={"kind": "pindah", "id": r.id}))
+    d = data.baca("label_terima")
+    if len(d):
+        for r in d[(d["tgl"].astype(str) == tgl) & (d["label"] == lb)].itertuples():
+            n = _int(r.jumlah)
+            fm = foreman_dept(getattr(r, "dept", "") or "QC")
+            sumber = str(getattr(r, "sumber", "") or "Packing")
+            cat = str(getattr(r, "catatan", "") or "")
+            out.append(dict(kunci=f"terima|{r.waktu}", jenis="Stok masuk", jam=_jm5(r.waktu), posisi=lok_nama(fm), lokasi=[fm], pic=_pic(r.oleh), jumlah=n,
+                            ket="Diterima dari " + sumber + (f" · {cat}" if cat else ""), delta={fm: -n}, ref={"kind": "terima", "waktu": str(r.waktu)}))
+    d = data.baca("label_distribusi")
+    if len(d):
+        for r in d[(d["tgl"] == tgl) & (d["label"] == lb)].itertuples():
+            n = _int(r.jumlah)
+            a, b = foreman_dept(r.dari), foreman_dept(r.ke)
+            out.append(dict(kunci=f"distribusi|{r.id}", jenis="Distribusi", jam=_jm5(r.waktu), posisi=f"{lok_nama(a)} → {lok_nama(b)}", lokasi=[a, b], pic=_pic(r.oleh), jumlah=n,
+                            ket=f"Distribusi dari {lok_nama(a)} ke {lok_nama(b)}", delta={a: n, b: -n}, ref={"kind": "distribusi", "id": r.id}))
+    d = data.baca("label_pindahmeja")
+    if len(d):
+        for r in d[(d["tgl"] == tgl) & (d["label"] == lb)].itertuples():
+            dari, ke = lok(r.dari_pabrik, str(r.dari_meja)), lok(r.ke_pabrik, str(r.ke_meja))
+            bawa, bagus, sisa = _int(getattr(r, "bawa", 0)), _int(r.bagus), _int(getattr(r, "sisa", 0))
+            out.append(dict(kunci=f"pindahmeja|{r.id}", jenis="Pindah meja", jam=_jm5(r.waktu), posisi=f"{lok_nama(dari)} → {lok_nama(ke)}", lokasi=[dari, ke], pic=r.nama or _pic(r.oleh), jumlah=bawa,
+                            ket=f"Operator pindah meja: dibawa {bawa}, pakai di meja lama {bagus}, sisa fisik {sisa}", delta=None, ref={"kind": "pindahmeja", "waktu": str(r.waktu), "prn": str(r.prn)}))
+    d = data.baca("label_afkir")
+    if len(d):
+        for r in d[(d["tgl"] == tgl) & (d["type"] == lb)].itertuples():
+            n = sum(_int(getattr(r, j)) for j in laporan.JENIS)
+            if not n:
+                continue
+            lk = lok(r.pabrik, str(r.meja))
+            out.append(dict(kunci=f"afkir|{r.shift}|{r.prn}|{r.pabrik}|{r.meja}", jenis="Afkir", jam=_jm5(getattr(r, "waktu", "")), posisi=lok_nama(lk), lokasi=[lk], pic=r.nama or _pic(r.oleh), jumlah=n,
+                            ket=f"Label afkir shift {r.shift} (input {_pic(r.oleh)})", delta={lk: n},
+                            ref={"kind": "afkir", "shift": str(r.shift), "prn": str(r.prn), "pabrik": r.pabrik, "meja": str(r.meja), "type": lb}))
+    return sorted(out, key=lambda x: (x["jam"], x["kunci"]))
+
+
+def tindakan_hapus(ref, tgl, lb, oleh):
+    """Hapus satu tindakan hasil tindakan_daftar. Return galat (str) atau None."""
+    k = ref["kind"]
+    if k == "meja":
+        meja_terima_hapus(ref["id"], oleh)
+    elif k == "pindah":
+        pindah_hapus(ref["id"], oleh)
+    elif k == "terima":
+        terima_hapus(tgl, ref["waktu"], lb, oleh)
+    elif k == "distribusi":
+        distribusi_hapus(ref["id"], oleh)
+    elif k == "pindahmeja":
+        pindahmeja_hapus(ref["waktu"], tgl, ref["prn"], oleh)
+    elif k == "afkir":
+        label.hapus_baris(tgl, ref["shift"], ref["prn"], ref["pabrik"], ref["meja"], ref["type"], oleh)
+    else:
+        return "Jenis tindakan tidak dikenal."
+    data.catat_update("STOK LABEL")
+    _bersih()
+    return None
+
+
 def stok_masuk_simpan(tgl, dept, sumber, baris, catatan, oleh):
     """Tambah stok masuk ke Foreman dept (QC | SK). sumber: Packing | Gudang konsumen (tambah baru) | Dari SK / Dari QC (distribusi dari Foreman lawan). Return galat atau None."""
     baris = [(lb, _int(n)) for lb, n in baris if lb and _int(n) > 0]

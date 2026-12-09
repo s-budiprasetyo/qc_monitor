@@ -1457,6 +1457,97 @@ def _tab_koreksi_terima(oleh):
         st.rerun(scope="fragment")
 
 
+def _ht_pilih(kunci):
+    st.session_state["ht_pilih"] = kunci
+
+
+def _ht_batal():
+    st.session_state.pop("ht_pilih", None)
+
+
+def _tab_hapus_tindakan(oleh):
+    """Cari semua tindakan (label diterima, pindah label, stok masuk, distribusi, pindah meja, afkir) pada satu tanggal + type, lalu hapus yang salah."""
+    _tampil_dampak("ht_dampak")
+    c = st.columns([1.2, 1.2, 1.6])
+    tgl = _tgl_iso(c[0].date_input("Tanggal", value=label.hari_ini(), max_value=label.hari_ini(), format="DD/MM/YYYY", key="ht_tgl"))
+    semua = stok.semua_label()
+    lb = c[1].selectbox("Type", semua, index=None, placeholder="Pilih type…", key="ht_lb")
+    if not lb:
+        st.caption("Pilih tanggal dan type, lalu semua tindakan type itu pada tanggal tersebut tampil di sini.")
+        return
+    items = stok.tindakan_daftar(tgl, lb)
+    posisi = sorted({x["posisi"] for x in items})
+    pos = c[2].selectbox("Posisi (opsional)", ["Semua"] + posisi, key=f"ht_pos_{tgl}_{lb}")
+    jn = ["Semua"] + sorted({x["jenis"] for x in items})
+    jenis = st.segmented_control("Jenis", jn, default="Semua", key=f"ht_jn_{tgl}_{lb}", label_visibility="collapsed") or "Semua"
+    tampil = [x for x in items if (pos == "Semua" or x["posisi"] == pos) and (jenis == "Semua" or x["jenis"] == jenis)]
+    try:
+        _tr, base, bal = stok.transaksi_baris(lb, tgl, tgl)
+        ring = f" &nbsp;|&nbsp; stok awal {_ang(sum(base.values()))} &nbsp;|&nbsp; total sisa hari itu {_ang(sum(bal.values()))}"
+    except Exception:
+        ring = ""
+    mn = sum(1 for x in tampil if x["jumlah"] < 0)
+    st.markdown(f"**{html.escape(lb)} · {label_ui.tgl_id(tgl)}** — {len(tampil)} tindakan{ring}"
+                + (f" &nbsp;|&nbsp; <span style='color:#b3261e;font-weight:800'>⚠ {mn} bernilai minus</span>" if mn else ""), unsafe_allow_html=True)
+    if not tampil:
+        st.info("Tidak ada tindakan untuk type ini pada tanggal itu (pemakaian SAP tidak tampil di sini).")
+        return
+    pil = st.session_state.get("ht_pilih")
+    h = st.columns([0.8, 1.2, 2.2, 1.8, 0.9, 3, 1])
+    for t_, w_ in zip(("JAM", "TINDAKAN", "POSISI", "PIC", "JUMLAH", "KETERANGAN", ""), h):
+        w_.caption(t_)
+    for x in tampil:
+        merah = x["jumlah"] < 0
+        c = st.columns([0.8, 1.2, 2.2, 1.8, 0.9, 3, 1], vertical_alignment="center")
+        gaya = "color:#b3261e;font-weight:800" if merah else ""
+        c[0].markdown(f"<span style='{gaya}'>{x['jam']}</span>", unsafe_allow_html=True)
+        c[1].markdown(f"<span style='background:#e8f0fe;color:#0b3d91;border-radius:999px;padding:2px 8px;font-size:11.5px;font-weight:800'>{x['jenis']}</span>", unsafe_allow_html=True)
+        c[2].markdown(f"<span style='{gaya}'>{html.escape(x['posisi'])}</span>", unsafe_allow_html=True)
+        c[3].markdown(f"<span style='{gaya}'>{html.escape(str(x['pic']))}</span>", unsafe_allow_html=True)
+        c[4].markdown(f"<span style='font-weight:800;{gaya}'>{_ang(x['jumlah'])}</span>", unsafe_allow_html=True)
+        c[5].caption(("⚠ " if merah else "") + x["ket"])
+        c[6].button("🗑 Hapus", key=f"ht_b_{x['kunci']}", width="stretch", type="primary" if pil == x["kunci"] else "secondary", on_click=_ht_pilih, args=(x["kunci"],))
+    st.caption("Pemakaian SAP tidak ada di daftar ini (berasal dari SAP). Hasil hitung opname / ADJUST diperbaiki di tab Koreksi stok opname.")
+    ada = next((x for x in items if x["kunci"] == pil), None)
+    if not ada:
+        return
+    with st.container(border=True, key="ht_konfirm"):
+        st.markdown(f"**Hapus tindakan ini?** &nbsp;{ada['jam']} · {ada['jenis']} · {html.escape(ada['posisi'])} · {html.escape(lb)} · **{_ang(ada['jumlah'])}** · {html.escape(str(ada['pic']))}", unsafe_allow_html=True)
+        if ada["delta"]:
+            sal, _t = stok.saldo(stok.hari_ini())
+            for lk, dv in ada["delta"].items():
+                if not dv:
+                    continue
+                skrg = int(sal.get((lk, lb), 0))
+                st.markdown(f"- {html.escape(stok.lok_nama(lk))} {html.escape(lb)}: **{_ang(skrg)} → "
+                            f"<span style='color:{'#b3261e' if skrg + dv < 0 else '#0b3d91'}'>{_ang(skrg + dv)}</span>** ({'+' if dv > 0 else '−'}{_ang(abs(dv))})", unsafe_allow_html=True)
+            fm_min = any(stok.adalah_foreman(lk) and int(sal.get((lk, lb), 0)) + dv < 0 for lk, dv in ada["delta"].items())
+            if fm_min:
+                st.warning("Stok Foreman menjadi minus. Cek Telusuri stok bila ada label masuk yang belum diinput.")
+            try:
+                tm = stok.timpa_opname(tgl, set(ada["lokasi"]), {lb})
+                if tm:
+                    st.warning("Ada opname ADJUST sesudah tanggal ini yang menetapkan stok: " + "; ".join(
+                        f"{t[8:]}/{t[5:7]} {stok.lok_nama(l_)} {l2}={_ang(a_)}" for t, l_, l2, a_ in tm[:6]) + ". Penghapusan **tidak mengubah stok sesudah tanggal itu**.")
+            except Exception:
+                pass
+        else:
+            st.caption("Efek pada stok dihitung ulang setelah dihapus (tabel perubahan tampil di atas).")
+        st.caption(f"Tercatat di riwayat atas nama {oleh}. Penghapusan tidak bisa dibatalkan.")
+        b = st.columns([1, 1, 3])
+        if b[0].button("Ya, hapus", type="primary", key="ht_ya", width="stretch"):
+            sbl = stok._ringkas_saldo()
+            g = stok.tindakan_hapus(ada["ref"], tgl, lb, oleh)
+            if g:
+                st.error(g)
+            else:
+                st.session_state["ht_dampak"] = stok.selisih_saldo(sbl, stok._ringkas_saldo())
+                st.session_state["pf_toast"] = "Tindakan dihapus."
+                st.session_state.pop("ht_pilih", None)
+                st.rerun(scope="fragment")
+        b[1].button("Batal", key="ht_batal", width="stretch", on_click=_ht_batal)
+
+
 def _tab_koreksi_opname(oleh):
     """Ubah jumlah hitung aktual satu type pada opname yang sudah diinput (salah ketik angka)."""
     _tampil_dampak("po_dampak")
@@ -2034,7 +2125,7 @@ def dlg_perbaikan():
     if st.session_state.get("pf_toast"):
         st.toast(st.session_state.pop("pf_toast"), icon="✅")
     oleh = akses.pelaku()
-    mode = st.segmented_control("Perbaikan", ["Pindah / tarik stok meja", "Koreksi label diterima", "Koreksi stok opname"], default="Pindah / tarik stok meja",
+    mode = st.segmented_control("Perbaikan", ["Pindah / tarik stok meja", "Koreksi label diterima", "Koreksi stok opname", "Hapus tindakan"], default="Pindah / tarik stok meja",
                                 key="pf_mode", label_visibility="collapsed") or "Pindah / tarik stok meja"
     if mode.startswith("Pindah"):
         st.caption("Pindahkan stok label dari satu meja ke meja berikutnya, atau tarik kembali ke stok Foreman.")
@@ -2042,6 +2133,9 @@ def dlg_perbaikan():
     elif mode.startswith("Koreksi label"):
         st.caption("Karyawan salah ketik type, jumlah, atau memilih meja yang keliru? Perbaiki entri label diterimanya di sini.")
         _tab_koreksi_terima(oleh)
+    elif mode.startswith("Hapus"):
+        st.caption("Cari tindakan yang salah berdasarkan tanggal dan type, lalu hapus. Stok kembali seperti sebelum tindakan itu.")
+        _tab_hapus_tindakan(oleh)
     else:
         st.caption("Salah mengisi jumlah hitung aktual di stok opname? Ubah jumlah type tertentu di sini.")
         _tab_koreksi_opname(oleh)
