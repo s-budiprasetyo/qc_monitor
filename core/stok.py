@@ -1395,8 +1395,9 @@ def pakai_auto(sampai=None):
 
 
 def pakai_buka(sampai=None):
-    """Yang perlu ditinjau foreman: tebakan sistem yang tidak pasti (perlu) atau keputusan foreman yang stok mejanya tidak cukup (kurang)."""
-    return [a for a in pakai_auto(sampai) if a["perlu"] or (a["status"] == "putus" and a["kurang"])]
+    """Yang perlu ditinjau foreman (lonceng NOTIFIKASI STOK): SEMUA pemakaian SAP karyawan yang hari itu tidak punya alamat meja (tidak input label / afkir / pindah meja,
+    tidak mengisi meja sendiri) — mejanya hanya tebakan sistem sampai foreman menentukan — dan keputusan foreman yang stok mejanya tidak cukup (kurang)."""
+    return [a for a in pakai_auto(sampai) if a["status"] == "otomatis" or a["perlu"] or (a["status"] == "putus" and a["kurang"])]
 
 
 _KOL_PAKAI = ["tgl", "prn", "label", "pabrik", "meja", "jumlah", "oleh", "waktu"]
@@ -1567,7 +1568,7 @@ def pakai_matriks(bulan):
     pen = {}
     urut = {"perlu": 3, "kurang": 2, "putus": 1}
     for a in pakai_auto():
-        s_ = "perlu" if a["perlu"] else ("kurang" if a["status"] == "putus" and a["kurang"] else ("putus" if a["status"] == "putus" else ""))
+        s_ = "perlu" if (a["perlu"] or a["status"] == "otomatis") else ("kurang" if a["status"] == "putus" and a["kurang"] else ("putus" if a["status"] == "putus" else ""))
         k = (str(a["prn"]), a["tgl"])
         if s_ and urut[s_] > urut.get(pen.get(k, ""), 0):
             pen[k] = s_

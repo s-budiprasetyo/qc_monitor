@@ -1661,6 +1661,31 @@ def _ps_detail(prn, tgl, oleh):
         _ps_editor(a, prn, tgl, oleh, opsi, cache)
 
 
+def _pilih_tanpa_alamat(prn, tgl):
+    st.session_state["ps_sel"] = (prn, tgl)
+
+
+def _daftar_tanpa_alamat():
+    """Karyawan yang memakai label (SAP) tanpa alamat meja hari itu (tidak input label / pindah meja / mengisi meja): meja hanya tebakan sistem -> foreman menentukan."""
+    oto = [a for a in _pakai_hitung() if a["status"] == "otomatis"]
+    if not oto:
+        return
+    grup = {}
+    for a in oto:
+        grup.setdefault((a["tgl"], str(a["prn"])), {"nama": a["nama"], "isi": []})["isi"].append(a)
+    st.markdown(f"**KARYAWAN BEKERJA TANPA INPUT LABEL ({len(grup)})**")
+    st.caption("Karyawan ini tidak input label / pindah meja pada hari itu, jadi mejanya belum pasti. Sistem sementara menebak meja (tertulis di bawah) supaya stok tetap terpotong; "
+               "klik Tentukan untuk memilih meja yang benar (boleh dipecah bila pindah meja).")
+    for (tg_, prn_), g in sorted(grup.items(), reverse=True)[:20]:
+        c = st.columns([1, 3.4, 1.2], vertical_alignment="center")
+        c[0].markdown(f"**{tg_[8:10]}/{tg_[5:7]}**")
+        c[1].markdown(f"**{html.escape(str(g['nama']))}** · " + "; ".join(f"{html.escape(a['label'])} {_ang(a['n'])} pcs → <i>tebakan {html.escape(stok.lok_nama(a['lokasi']))}</i>" for a in g["isi"]), unsafe_allow_html=True)
+        c[2].button("Tentukan", key=f"ta_{tg_}_{prn_}", width="stretch", on_click=_pilih_tanpa_alamat, args=(prn_, tg_))
+    if len(grup) > 20:
+        st.caption(f"+{len(grup) - 20} lebih lama ditampilkan setelah yang di atas diselesaikan.")
+    st.markdown("---")
+
+
 def _matriks_sap(oleh):
     """Matriks karyawan x tanggal berisi pcs bagus SAP (OP100); klik sel -> rincian per type dengan meja pemakaian yang bisa diubah / dipecah."""
     st.markdown("**PEMAKAIAN SAP PER KARYAWAN**")
@@ -1971,6 +1996,8 @@ def dlg_notif_stok():
             c[2].caption(f"{'Foreman SK' if m['dept'] == 'SK' else 'Foreman QC'} · minus sejak {m['sejak'][8:10]}/{m['sejak'][5:7]} · diterima: {pen}")
             c[3].button("Telusuri", key=f"fm_ts_{i}", width="stretch", on_click=_ke_telusur, args=(m["label"], m["dept"]))
         st.markdown("---")
+    if not st.session_state.get("ps_sel"):
+        _daftar_tanpa_alamat()
     _matriks_sap(oleh)
     if st.session_state.get("ps_sel"):
         return

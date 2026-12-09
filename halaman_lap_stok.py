@@ -389,6 +389,13 @@ def _dlg_meja(lk, tg0):
     if not r:
         st.info("Tidak ada stok maupun pergerakan label di meja ini pada tanggal tersebut.")
         return
+    for lb_, v_ in list(r.items()):  # label diterima dari Foreman: tampilkan MASUK dan KOREKSI MINUS terpisah (jangan dijumlah bersih: +319 dan -319 tidak boleh tampak "–")
+        tr_, _b, _c = stok.transaksi_baris(lb_, tg, tg, lambda x_: x_ == lk)
+        kab = {}
+        for nm_, sisi_ in (("p", (0, 1)), ("s", (2,))):
+            ds_ = [x_ for x_ in tr_ if x_["kat"] == "TERIMA_MEJA" and x_["sisi"] in sisi_]
+            kab[nm_] = {**v_[nm_], "fm_in": sum(x_["masuk"] for x_ in ds_), "fm_out": sum(x_["keluar"] for x_ in ds_)}
+        r[lb_] = {**v_, **kab}
     sv = lambda v: "–" if not v else ("+" if v > 0 else "") + _f(v)
     ada_opname = any(v["aktual"] is not None for v in r.values())
     gerak = lambda b_: any(b_[k_] for k_ in ("terima", "keluar", "pakai"))
@@ -401,12 +408,15 @@ def _dlg_meja(lk, tg0):
         return " · ".join(f"{a_}: +{_f(n_)}" for a_, n_ in per.items()) if per else "–"
 
     def _baris(b_):
-        return {"DARI FOREMAN": sv(b_["foreman"]), "DARI MEJA LAIN": _asal(b_) if b_["meja_lain"] else "–",
+        fm_ = (f"+{_f(b_['fm_in'])} / −{_f(b_['fm_out'])}" if b_.get("fm_in") and b_.get("fm_out") else sv(b_["foreman"]))
+        return {"DARI FOREMAN": fm_, "DARI MEJA LAIN": _asal(b_) if b_["meja_lain"] else "–",
                 "PIC MENERIMA": ", ".join(b_["pic_pindah"]) or "–", "DIAMBIL": sv(b_["keluar"]), "PAKAI SAP": sv(b_["sap"]), "AFKIR": sv(b_["afkir"]),
                 "KOREKSI": sv(b_["kor"]), "PIC MEMAKAI": ", ".join(b_["orang"]) or "–"}
 
     def _jumlah(blok_list):
         t_ = {k_: sum(b_[k_] for b_ in blok_list) for k_ in _KOSONG_KEYS}
+        t_["fm_in"] = sum(b_.get("fm_in", 0) for b_ in blok_list)
+        t_["fm_out"] = sum(b_.get("fm_out", 0) for b_ in blok_list)
         t_["dari_meja"] = [x for b_ in blok_list for x in b_["dari_meja"]]
         t_["pic_pindah"] = sorted({n_ for b_ in blok_list for n_ in b_["pic_pindah"]})
         t_["orang"] = sorted({n_ for b_ in blok_list for n_ in b_["orang"]})
