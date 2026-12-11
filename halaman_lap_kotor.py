@@ -206,7 +206,7 @@ if sel:
         elif st.button("🔍 Buka rincian pilihan ini", key="kt_lagi"):
             _rinci(kn, tg)
 st.caption(f"{'Jumlah' if kol == 'total' else 'Total ' + pil.lower()}: {_f(d[kol].sum()) if kol != 'total' else _f(df['total'].sum())} pcs. Label SNI dihitung sebagai type tersendiri. "
-           "Afkir proses diambil dari SAP bila belum diinput foreman. Karyawan tanpa alamat meja tidak masuk tabel Pabrik 1/2/SK, hanya Gabungan.")
+           "Afkir proses selalu diambil dari SAP (M + LA + LB + F, OP100), sama dengan Rekapan Pemakaian. Karyawan tanpa alamat meja tidak masuk tabel Pabrik 1/2/SK, hanya Gabungan.")
 
 
 def _excel_tampilan():

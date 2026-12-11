@@ -158,10 +158,10 @@ def tabel(bulan, op100=True):
         for k_ in pasangan(lb):  # SNI = jumlah semua type CW operator itu hari itu; CE7 = CE7 + semua warna
             peta[(p, t, k_)] = peta.get((p, t, k_), 0) + v
             pro[(p, t, k_)] = pro.get((p, t, k_), 0) + pr
-    # Proses: nilai hasil input foreman dipakai apa adanya (terisi otomatis dari SAP, boleh diubah); baris tanpa input memakai SAP
-    sudah = [i < n_input for i in range(len(a))]
-    a["proses"] = [v if ok else (pro.get((p, t, (ind or lb)), 0) if proses_berlaku(lb) else 0)
-                   for ok, p, t, lb, ind, v in zip(sudah, a["prn"], a["tgl"], a["label"], a["induk"], a["proses"])]
+    # Proses = SELALU dari SAP (M + LA + LB + F, OP100), sama dengan kolom K di Rekapan Pemakaian. Angka Proses yang tersimpan di input foreman hanya salinan saat input
+    # (bisa basi bila SAP di-upload ulang / dikoreksi, atau sudah diubah tangan), jadi tidak dipakai untuk laporan.
+    a["proses"] = [pro.get((p, t, (ind or lb)), 0) if proses_berlaku(lb) else 0
+                   for p, t, lb, ind in zip(a["prn"], a["tgl"], a["label"], a["induk"])]
     a["bagus"] = [peta.get((p, t, (ind or lb)), 0) for p, t, lb, ind in zip(a["prn"], a["tgl"], a["label"], a["induk"])]
     a["bagus"] = a["bagus"].astype(int)
     return a.sort_values(["bagian", "nama", "tgl", "label"])[KOLOM].reset_index(drop=True)
