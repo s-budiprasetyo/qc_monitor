@@ -393,3 +393,7 @@ Jadwal Kerja (upload QC/SK + Setting Manual), Absensi, Lembur, tampilan admin ba
 - `core/laporan.py::tabel`: kolom Proses SELALU dari SAP (M+LA+LB+F, OP100), sama dengan kolom K Rekapan Pemakaian. Dulu baris yang punya input foreman memakai angka Proses tersimpan (salinan saat input, bisa basi / diubah), sehingga halaman Afkir Label per karyawan/type tidak sama dengan Rekapan. Dicek dengan file November: sebulan, Minggu 1-5, QC+SK gabungan sama persis (440 pcs = lengket 29 + garis 16 + kotor 284 + proses SAP 58 + proses SNI 53).
 - Catatan: baris SNI = label SNI sendiri; proses SNI = jumlah proses semua type CW (1 closet CW memakai 1 label CW + 1 label SNI), jadi sengaja ikut dihitung.
 - Belum diubah: pemotongan stok (ledger) untuk baris yang punya input foreman masih memakai angka Proses tersimpan.
+
+## Tahap 11z9 — Input Label: kotak TERIMA kosong lagi + jendela menutup setelah simpan
+- `core/label_ui.py::form_terima`: setelah SIMPAN, kunci kolom TERIMA diganti (nonce `{kp}_nn`) sehingga isian lama pasti kosong (menghapus key saja tidak mengosongkan kotak, akibatnya CE7 yang sudah tersimpan 20 pcs ikut tersimpan lagi). Simpan dari Foreman maupun Meja lain memakai `st.rerun()` penuh, jadi jendela (Kegiatan Hari Ini / Hasil Kerja) menutup.
+- Tab Pindah Label dan Pindah Meja diperlakukan sama (kotak jumlah / sisa / dibawa dikosongkan lewat nonce, jendela menutup setelah simpan).

@@ -238,7 +238,7 @@ def _tabel_terima_foreman(pabrik, meja, tgl, kp):
             ket = f"+{_f(terima)} hari ini" if terima else ""
             c[0].markdown(f"<div class='tt-ty'><b>{html.escape(str(lb))}</b><small>{ket}</small></div>", unsafe_allow_html=True)
             c[1].markdown(f"<div class='tt-n'>{_f(awal)}</div>", unsafe_allow_html=True)
-            v = c[2].number_input(f"Terima {lb}", min_value=0, max_value=9999999, step=1, value=None, placeholder="0", key=f"{kp}_f_{pabrik}_{meja}_{lb}",
+            v = c[2].number_input(f"Terima {lb}", min_value=0, max_value=9999999, step=1, value=None, placeholder="0", key=f"{kp}_f_{st.session_state.get(f'{kp}_nn', 0)}_{pabrik}_{meja}_{lb}",
                                   label_visibility="collapsed")
             n = int(v or 0)
             skr = sisa + n
@@ -378,8 +378,9 @@ def form_terima(prn, nama, tgl, oleh, adm=False, kp="lt"):
             else:
                 for k_ in [k for k in st.session_state if str(k).startswith((f"{kp}_f_", f"{kp}_tipe"))]:
                     st.session_state.pop(k_, None)
+                st.session_state[f"{kp}_nn"] = st.session_state.get(f"{kp}_nn", 0) + 1  # kunci kolom TERIMA baru: isian lama pasti kosong (menghapus key saja tidak mengosongkan kotak)
                 st.toast("Label diterima tersimpan.", icon="✅")
-                st.rerun(scope="fragment")
+                st.rerun()  # rerun penuh = jendela menutup
     else:
         tempat = st.container()
         st.markdown("<div class='ls-lbl'>PILIH TYPE LABEL, lalu isi kolom DIAMBIL (boleh ganti type, isian sebelumnya tetap)</div>", unsafe_allow_html=True)
@@ -394,7 +395,7 @@ def form_terima(prn, nama, tgl, oleh, adm=False, kp="lt"):
                 for k_ in [k for k in st.session_state if str(k).startswith(f"{kp}_ml")]:
                     st.session_state.pop(k_, None)
                 st.toast("Perpindahan label tersimpan.", icon="✅")
-                st.rerun(scope="fragment")
+                st.rerun()  # rerun penuh = jendela menutup
     _daftar_terima(prn, tgl, oleh, adm, kp)
 
 
@@ -431,7 +432,7 @@ def form_pindah(prn, nama, tgl, oleh, adm=False, kp="lp"):
         for lb in stok.urut_label(sk):
             c = st.columns([2, 1.2], vertical_alignment="center")
             c[0].markdown(f"**{lb}** <span class='ls-nt'>(stok {sk[lb]:,})</span>".replace(",", "."), unsafe_allow_html=True)
-            n = c[1].number_input(f"Jumlah {lb}", min_value=0, max_value=int(sk[lb]), step=1, value=0, key=f"{kp}_n_{pabrik}_{meja}_{lb}",
+            n = c[1].number_input(f"Jumlah {lb}", min_value=0, max_value=int(sk[lb]), step=1, value=0, key=f"{kp}_n_{st.session_state.get(f'{kp}_nn', 0)}_{pabrik}_{meja}_{lb}",
                                   label_visibility="collapsed")
             if n:
                 jumlah.append((lb, n))
@@ -447,8 +448,9 @@ def form_pindah(prn, nama, tgl, oleh, adm=False, kp="lp"):
         else:
             for k_ in [k for k in st.session_state if str(k).startswith(f"{kp}_n_")]:
                 st.session_state.pop(k_, None)
+            st.session_state[f"{kp}_nn"] = st.session_state.get(f"{kp}_nn", 0) + 1  # kotak jumlah baru (kosong)
             st.toast("Pemindahan label tersimpan.", icon="✅")
-            st.rerun(scope="fragment")
+            st.rerun()  # rerun penuh = jendela menutup
     d = stok.pindah_daftar(prn, tgl)
     st.markdown("<div class='ls-lbl'>PEMINDAHAN PADA TANGGAL INI</div>", unsafe_allow_html=True)
     if d.empty:
@@ -484,6 +486,7 @@ def form_pindahmeja(prn, nama, tgl, oleh, adm=False, kp="pm"):
     st.markdown("<div class='ls-lbl' style='font-size:14px'>① MEJA SAAT INI</div>", unsafe_allow_html=True)
     p1, m1 = pilih_meja(f"{kp}_a", "", prn, tgl)
     baris, salah, bawa_total = [], [], {}
+    nn = st.session_state.get(f"{kp}_nn", 0)  # naik tiap simpan: kotak sisa / dibawa kosong lagi
     if p1 and m1:
         awal = stok.stok_lokasi(stok.lok(p1, str(m1)), tgl, abaikan=(prn, tgl))
         afk = {lb: n for (pp, mm, lb), n in stok.afkir_hari(prn, tgl).items() if (pp, mm) == (p1, str(m1))}
@@ -501,13 +504,13 @@ def form_pindahmeja(prn, nama, tgl, oleh, adm=False, kp="pm"):
 
             def _semua():
                 for lb_ in daftar:
-                    sv = st.session_state.get(f"{kp}_s_{p1}_{m1}_{lb_}")
+                    sv = st.session_state.get(f"{kp}_s_{nn}_{p1}_{m1}_{lb_}")
                     if sv:
-                        st.session_state[f"{kp}_w_{p1}_{m1}_{lb_}"] = sv
+                        st.session_state[f"{kp}_w_{nn}_{p1}_{m1}_{lb_}"] = sv
 
             def _nol():
                 for lb_ in daftar:
-                    st.session_state.pop(f"{kp}_w_{p1}_{m1}_{lb_}", None)
+                    st.session_state.pop(f"{kp}_w_{nn}_{p1}_{m1}_{lb_}", None)
             with st.container(key=f"{kp}_tbl"):
                 h = st.columns([1.2, 1, 1])
                 for c, t in zip(h, ["TYPE", "SISA DI MEJA", "DIBAWA"]):
@@ -516,9 +519,9 @@ def form_pindahmeja(prn, nama, tgl, oleh, adm=False, kp="pm"):
                     c = st.columns([1.2, 1, 1], vertical_alignment="center")
                     s0 = awal.get(lb, 0)
                     c[0].markdown(f"<div class='pm-ty'><b>{lb}</b><small>stok {s0:,} · afkir {afk.get(lb, 0)}</small></div>".replace(",", "."), unsafe_allow_html=True)
-                    sisa = c[1].number_input(f"Sisa {lb}", min_value=0, max_value=999999, step=1, value=None, placeholder="sisa", key=f"{kp}_s_{p1}_{m1}_{lb}",
+                    sisa = c[1].number_input(f"Sisa {lb}", min_value=0, max_value=999999, step=1, value=None, placeholder="sisa", key=f"{kp}_s_{nn}_{p1}_{m1}_{lb}",
                                              label_visibility="collapsed")
-                    bawa = c[2].number_input(f"Bawa {lb}", min_value=0, max_value=999999, step=1, value=None, placeholder="bawa", key=f"{kp}_w_{p1}_{m1}_{lb}",
+                    bawa = c[2].number_input(f"Bawa {lb}", min_value=0, max_value=999999, step=1, value=None, placeholder="bawa", key=f"{kp}_w_{nn}_{p1}_{m1}_{lb}",
                                              label_visibility="collapsed", disabled=sisa is None) or 0
                     if sisa is None:
                         continue
@@ -562,8 +565,9 @@ def form_pindahmeja(prn, nama, tgl, oleh, adm=False, kp="pm"):
                 st.session_state.pop(k_, None)
             st.session_state.pop(f"{kp}_a_pab", None)
             st.session_state.pop(f"{kp}_b_pab", None)
+            st.session_state[f"{kp}_nn"] = nn + 1
             st.toast("Pindah meja tercatat.", icon="✅")
-            st.rerun(scope="fragment")
+            st.rerun()  # rerun penuh = jendela menutup
     d = stok.pindahmeja_daftar(prn, tgl)
     st.markdown("<div class='ls-lbl'>PINDAH MEJA PADA TANGGAL INI</div>", unsafe_allow_html=True)
     if d.empty:
