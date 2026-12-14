@@ -44,7 +44,7 @@ def _sel(ws, ref, nilai=None, tebal=False, biru=False, nf=None, rata=None, isi=N
     return c
 
 
-def _kepala(ws, bulan, dept):
+def _kepala(ws, bulan, dept, per=None):
     nm = R.NAMA_BULAN[int(bulan[5:])]
     ws["E1"] = "PT. SURYA PERTIWI NUSANTARA"
     ws["E1"].font = Font(name=F, bold=True, size=12)
@@ -55,10 +55,10 @@ def _kepala(ws, bulan, dept):
     for ref, t in (("O3", "Dibuat,"), ("Q3", "Diperiksa,"), ("T3", "Disetujui,"), ("O6", "Foreman"), ("Q6", "Supervisor")):
         ws[ref] = t
         ws[ref].font = Font(name=F, size=10)
-    ws["E7"] = f"BULAN : {nm.upper()} {bulan[:4]}"
+    ws["E7"] = f"BULAN : {nm.upper()} {bulan[:4]}" + (f"   |   PERIODE : {per}" if per else "")
     ws["E7"].font = Font(name=F, bold=True, size=11)
     sebelum = R.NAMA_BULAN[int(R.bulan_sebelum(bulan)[5:])].upper()
-    judul = {"E8": "NO", "F8": "TYPE", "G8": "RENCANA PRODUKSI", "H8": f"STOK {sebelum}", "I8": "PENGAMBILAN (BKB)", "J8": "PEMAKAIAN LABEL",
+    judul = {"E8": "NO", "F8": "TYPE", "G8": "RENCANA PRODUKSI", "H8": ("STOK SISTEM AKHIR" if per else f"STOK {sebelum}"), "I8": "PENGAMBILAN (BKB)", "J8": "PEMAKAIAN LABEL",
              "T8": "TOTAL RUSAK", "U8": "PRESENTASE AFKIR (%)", "X8": "STOK SISTEM", "Y8": f"STOK AKHIR {nm.upper()}", "AA8": "AFKIR PROSES",
              "AF8": "KIRIM KE PACKING (OP166)", "AG8": "STOK BODY AKHIR BULAN",
              "J9": "BAGUS OP100", "K9": "AFKIR LABEL", "O9": "AFKIR LABEL PROSES (DALAM BAGUS OP100)",
@@ -80,7 +80,7 @@ def _kepala(ws, bulan, dept):
     ws.row_dimensions[10].height = 30
 
 
-def _baris(ws, bulan, dept, df, prev_sheet, riwayat_nilai=None):
+def _baris(ws, bulan, dept, df, prev_sheet, riwayat_nilai=None, sebagian=False):
     """Tulis tabel data. df: DataFrame hasil R.data_bulan (nilai dasar); riwayat_nilai: dict baris->kolom (angka lama, nilai biasa)."""
     r_of = {n: BARIS0 + i for i, n in enumerate(R.NAMA)}
     r_ce7, r_w0, r_w1 = r_of["CE7"], r_of["PIV"], r_of["MA"]
@@ -102,9 +102,13 @@ def _baris(ws, bulan, dept, df, prev_sheet, riwayat_nilai=None):
                 nilai = f"={basis}+SUM({c}{r_w0}:{c}{r_w1})"
             elif n == R.SNI and c in KOL_JUMLAH_SNI and riwayat_nilai is None:
                 nilai = cw_ref(c)
+            if sebagian and c in ("Y", "AG", "AH", "AI", "AJ", "AK", "AL", "AM"):
+                nilai = None  # hasil hitung aktual & stok body hanya ada untuk sebulan penuh
             _sel(ws, f"{c}{r}", nilai, biru=not isinstance(nilai, str), nf=NF)
         # H
-        if prev_sheet:
+        if sebagian:
+            _sel(ws, f"H{r}", int(v["H"]), biru=True, nf=NF)
+        elif prev_sheet:
             _sel(ws, f"H{r}", f"='{prev_sheet}'!Y{r}", nf=NF)
         else:
             _sel(ws, f"H{r}", int(v["H"]), biru=True, nf=NF)
@@ -114,7 +118,10 @@ def _baris(ws, bulan, dept, df, prev_sheet, riwayat_nilai=None):
             _sel(ws, f"K{r}", f"=SUM(AA{r}:AD{r})", nf=NF)
         _sel(ws, f"T{r}", f"=SUM(K{r}:S{r})", nf=NF)
         _sel(ws, f"U{r}", f"=IFERROR(T{r}/J{r},0)", nf="0.0%")
-        _sel(ws, f"X{r}", f"=(H{r}+I{r})-(J{r}+SUM(K{r}:N{r}))" if n != R.SNI else f"=(H{r}+I{r}-J{r})", nf=NF)
+        if sebagian:  # H sudah stok sistem akhir periode
+            _sel(ws, f"X{r}", f"=H{r}", nf=NF)
+        else:
+            _sel(ws, f"X{r}", f"=(H{r}+I{r})-(J{r}+SUM(K{r}:N{r}))" if n != R.SNI else f"=(H{r}+I{r}-J{r})", nf=NF)
         _sel(ws, f"AF{r}", None, nf=NF)
         if n == "CE7":
             _sel(ws, f"F{r}", n, tebal=True, isi=KUNING)
@@ -142,17 +149,20 @@ def _lebar(ws):
     ws.sheet_view.zoomScale = 90
 
 
-def _sheet_bulan(wb, bulan, dept, prev_sheet, riwayat):
+def _sheet_bulan(wb, bulan, dept, prev_sheet, riwayat, hari=None, per=None):
     ws = wb.create_sheet(NAMA_SHEET[int(bulan[5:]) - 1])
-    _kepala(ws, bulan, dept)
+    _kepala(ws, bulan, dept, per if hari else None)
     if riwayat is not None:
         _baris(ws, bulan, dept, None, prev_sheet, riwayat)
         cat = ["Angka bulan ini dari file REKAPAN lama (gabungan QC + SK)."]
     else:
-        df, cat = R.data_bulan(bulan, dept)
-        _baris(ws, bulan, dept, df, prev_sheet)
+        df, cat = R.data_bulan(bulan, dept, hari)
+        _baris(ws, bulan, dept, df, prev_sheet, sebagian=bool(hari))
     ws[f"E{BARIS_Y + 2}"] = "Catatan:"
     ws[f"E{BARIS_Y + 2}"].font = Font(name=F, bold=True, size=9)
+    if hari:
+        cat = [f"Periode {per}: rencana, pengambilan, bagus, dan afkir = jumlah tanggal terpilih; STOK SISTEM AKHIR = stok sistem akhir tanggal {max(hari)} (bukan dijumlah). "
+               "Stok akhir aktual (hitung) dan stok body hanya ada di laporan sebulan penuh."] + cat
     aturan = ["Baris CE7 = CE7 + semua warna; baris SNI = jumlah semua type CW kecuali CW52J.",
               "Stok sistem = (stok bulan lalu + pengambilan) - (pcs bagus OP100 + afkir proses + lengket + kotor + garis). Afkir OP105-OP120 sudah termasuk dalam bagus OP100.",
               "Kolom biru = angka dari aplikasi (nilai); hitam = rumus."] + cat
@@ -201,13 +211,13 @@ def _rekapan(wb, tahun, ada):
     ws["B25"].font = Font(name=F, size=9, italic=True)
 
 
-def buat(bulan, dept, setahun=False):
+def buat(bulan, dept, setahun=False, hari=None, per=None):
     """Workbook: satu sheet bulan (setahun=False) atau semua bulan tahun itu + REKAPAN PER BULAN (setahun=True).
     Bulan sebelum aplikasi berjalan (Januari–Oktober) hanya ada untuk dept 'GAB' (dari file REKAPAN lama)."""
     wb = Workbook()
     wb.remove(wb.active)
     if not setahun:
-        _sheet_bulan(wb, bulan, dept, None, None)
+        _sheet_bulan(wb, bulan, dept, None, None, hari, per)
         return wb
     tahun = bulan[:4]
     riw = R.riwayat()
@@ -225,7 +235,7 @@ def buat(bulan, dept, setahun=False):
     return wb
 
 
-def bytes_xlsx(bulan, dept, setahun=False):
+def bytes_xlsx(bulan, dept, setahun=False, hari=None, per=None):
     buf = io.BytesIO()
-    buat(bulan, dept, setahun).save(buf)
+    buat(bulan, dept, setahun, None if setahun else hari, per).save(buf)
     return buf.getvalue()

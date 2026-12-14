@@ -397,3 +397,6 @@ Jadwal Kerja (upload QC/SK + Setting Manual), Absensi, Lembur, tampilan admin ba
 ## Tahap 11z9 — Input Label: kotak TERIMA kosong lagi + jendela menutup setelah simpan
 - `core/label_ui.py::form_terima`: setelah SIMPAN, kunci kolom TERIMA diganti (nonce `{kp}_nn`) sehingga isian lama pasti kosong (menghapus key saja tidak mengosongkan kotak, akibatnya CE7 yang sudah tersimpan 20 pcs ikut tersimpan lagi). Simpan dari Foreman maupun Meja lain memakai `st.rerun()` penuh, jadi jendela (Kegiatan Hari Ini / Hasil Kerja) menutup.
 - Tab Pindah Label dan Pindah Meja diperlakukan sama (kotak jumlah / sisa / dibawa dikosongkan lewat nonce, jendela menutup setelah simpan).
+
+### Tahap 11z10
+- Rekapan Pemakaian → Unduh Excel: bila minggu dicentang, file Excel hanya berisi minggu terpilih (sama dengan tabel di layar). Stok = stok sistem akhir tanggal terakhir; stok akhir aktual & stok body dikosongkan. Nama file memuat minggu (mis. `..._2026-12_minggu2.xlsx`). Tanpa centang / "Semua bulan" = sebulan penuh seperti sebelumnya.

@@ -136,13 +136,15 @@ st.markdown("**Unduh Excel**")
 d1, d2 = st.columns([1.2, 2.8], vertical_alignment="bottom")
 periode = d1.segmented_control("Periode", ["Bulan ini saja", f"Semua bulan {tahun}"], default="Bulan ini saja", key="rp_per", label_visibility="collapsed") or "Bulan ini saja"
 setahun = periode != "Bulan ini saja"
-kunci = f"rp_x_{bulan}_{dept}_{int(setahun)}"
+_hx = None if setahun else hari
+_per = ("minggu " + "+".join(map(str, pilih))) if (_hx and pilih) else None
+kunci = f"rp_x_{bulan}_{dept}_{int(setahun)}_{'-'.join(map(str, pilih)) if _hx else 'all'}"
 if d2.button("Siapkan file Excel", key="rp_siap"):
     from core import rekap_pakai_xlsx as X
     with st.spinner("Menyusun Excel…"):
-        st.session_state[kunci] = X.bytes_xlsx(bulan, dept, setahun)
+        st.session_state[kunci] = X.bytes_xlsx(bulan, dept, setahun, _hx, _per)
 if st.session_state.get(kunci):
-    nama = f"REKAPAN_PEMAKAIAN_LABEL_{dept}_{tahun if setahun else bulan}.xlsx"
+    nama = f"REKAPAN_PEMAKAIAN_LABEL_{dept}_{tahun if setahun else bulan}{('_minggu' + '-'.join(map(str, pilih))) if _hx else ''}.xlsx"
     st.download_button("⬇ Unduh Excel", st.session_state[kunci], file_name=nama,
                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", key="rp_unduh")
     if setahun and dept != "GAB":
