@@ -70,6 +70,8 @@ for i, n in enumerate(_mg):
     rng_ = f"{hh[0]}" if len(hh) == 1 else f"{hh[0]}–{hh[-1]}"
     if mc[i + 1].checkbox(f"{n} ({rng_})", key=f"rp_mg{n}_{bulan}"):
         pilih.append(n)
+_tv = st.segmented_control("Tampilan", ["Ringkas", "Lengkap"], default="Lengkap", key="rp_tampil", help="Ringkas: tanpa Perbaikan, Gerinda, Cek Ulang, TAP & TAD, Setting CR. Total rusak & % afkir hanya dari afkir proses + lengket + kotor + garis. Excel mengikuti pilihan ini.") or "Lengkap"
+ringkas = _tv == "Ringkas"
 hari = sorted(d for n in pilih for d in R.minggu_hari(n, bulan)) or None
 if hari:
     st.caption("Periode: minggu " + " + ".join(map(str, pilih)) + f". Rencana, pengambilan, bagus, dan afkir = jumlah tanggal yang dicentang. "
@@ -128,6 +130,11 @@ def _tabel(d):
 
 if df is None:
     st.stop()
+if ringkas:
+    KOLOM = [k for k in KOLOM if k[0] not in R.KOL_TERSEMBUNYI]
+    df = df.copy()
+    df["T"] = df[["K", "L", "M", "N"]].sum(axis=1)
+    df["U"] = [t / j if j else 0 for t, j in zip(df["T"], df["J"])]
 st.markdown(f"<div class='bungkus'>{_tabel(df)}</div>", unsafe_allow_html=True)
 st.caption("Baris CE7 = CE7 + semua warna. Baris SNI = jumlah semua type CW kecuali CW52J. TOTAL tidak memuat baris SNI. "
            "Stok sistem dan stok akhir aktual (kolom X, Y) serta stok body (AG–AM) ada di file Excel.")
@@ -138,13 +145,13 @@ periode = d1.segmented_control("Periode", ["Bulan ini saja", f"Semua bulan {tahu
 setahun = periode != "Bulan ini saja"
 _hx = None if setahun else hari
 _per = ("minggu " + "+".join(map(str, pilih))) if (_hx and pilih) else None
-kunci = f"rp_x_{bulan}_{dept}_{int(setahun)}_{'-'.join(map(str, pilih)) if _hx else 'all'}"
+kunci = f"rp_x_{bulan}_{dept}_{int(setahun)}_{int(ringkas)}_{'-'.join(map(str, pilih)) if _hx else 'all'}"
 if d2.button("Siapkan file Excel", key="rp_siap"):
     from core import rekap_pakai_xlsx as X
     with st.spinner("Menyusun Excel…"):
-        st.session_state[kunci] = X.bytes_xlsx(bulan, dept, setahun, _hx, _per)
+        st.session_state[kunci] = X.bytes_xlsx(bulan, dept, setahun, _hx, _per, ringkas)
 if st.session_state.get(kunci):
-    nama = f"REKAPAN_PEMAKAIAN_LABEL_{dept}_{tahun if setahun else bulan}{('_minggu' + '-'.join(map(str, pilih))) if _hx else ''}.xlsx"
+    nama = f"REKAPAN_PEMAKAIAN_LABEL_{dept}_{tahun if setahun else bulan}{('_minggu' + '-'.join(map(str, pilih))) if _hx else ''}{'_ringkas' if ringkas else ''}.xlsx"
     st.download_button("⬇ Unduh Excel", st.session_state[kunci], file_name=nama,
                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", key="rp_unduh")
     if setahun and dept != "GAB":

@@ -84,7 +84,7 @@ Jadwal Kerja (upload QC/SK + Setting Manual), Absensi, Lembur, tampilan admin ba
 - Informasi update: kartu per file (waktu relatif + warna hijau/kuning/merah).
 
 ## Tahap 9e — Grup LABEL di aplikasi Laporan + Input Label
-- Aplikasi laporan: menu grup **LABEL** → % Afkir Label (klik persen = rincian hari; klik RATA RATA = grafik + hari tertinggi + catatan foreman), Stok Label, Kolaborasi (placeholder).
+- Aplikasi laporan: menu grup **LABEL** → % Afkir Label (klik persen = rincian hari; klik RATA RATA = grafik + hari tertinggi + catatan foreman), Stok Label.
 - Foreman → gear → **INPUT LABEL**: tab *Label diterima* (stok masuk) dan *Stok label* (hitung → Simpan → Lihat selisih → Simpan / Adjust).
 - Stok sistem = stok awal + diterima − (pcs bagus SAP + afkir). Stok awal = hitungan terakhir yang di-ADJUST, jika belum ada = 0 mulai 2026-11-01.
 - Monitoring Label punya kolom baru `catatan` (alasan afkir). Tab baru `label_terima` dan `label_hitung` dibuat otomatis di Sheet master; kolom `catatan` ditambah ke `label_afkir`.
@@ -400,3 +400,7 @@ Jadwal Kerja (upload QC/SK + Setting Manual), Absensi, Lembur, tampilan admin ba
 
 ### Tahap 11z10
 - Rekapan Pemakaian → Unduh Excel: bila minggu dicentang, file Excel hanya berisi minggu terpilih (sama dengan tabel di layar). Stok = stok sistem akhir tanggal terakhir; stok akhir aktual & stok body dikosongkan. Nama file memuat minggu (mis. `..._2026-12_minggu2.xlsx`). Tanpa centang / "Semua bulan" = sebulan penuh seperti sebelumnya.
+
+### Tahap 11z11
+- Menu Kolaborasi dihapus (terwakili Rekapan Pemakaian).
+- Rekapan Pemakaian: pilihan tampilan **Ringkas | Lengkap**. Ringkas menyembunyikan Perbaikan, Gerinda, Cek Ulang, TAP & TAD, Setting CR; TOTAL RUSAK & % AFKIR dihitung hanya dari afkir proses + lengket + kotor + garis. Excel unduhan selalu mengikuti tampilan terpilih. Header Excel dirapikan (judul tengah, header biru tua, kotak tanda tangan, cetak landscape).

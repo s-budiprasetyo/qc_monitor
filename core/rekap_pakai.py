@@ -33,6 +33,7 @@ KODE_WARNA = {"BLUE": "B"}  # kode di rencana/stok body: CE7#B
 CW_SNI = [n for n in NAMA if n.startswith("CW") and n != "CW52J"]  # baris yang dijumlah ke SNI
 SNI = "SNI"
 OP_AFKIR = {"105": "O", "110": "P", "115": "Q", "120": "R", "107": "S"}
+KOL_TERSEMBUNYI = ["O", "P", "Q", "R", "S"]  # disembunyikan di tampilan Ringkas
 KOLOM_ANGKA = ["G", "H", "I", "J", "L", "M", "N", "O", "P", "Q", "R", "S", "AA", "AB", "AC", "AD", "Y", "AG", "AH", "AI", "AJ", "AK", "AL", "AM"]
 OP_BODY = {"AG": "op100", "AH": "op105", "AI": "op110", "AJ": "op115", "AK": "op120", "AL": "op107", "AM": "op166"}
 _SAP_PROSES = {"AA": r"^SAP \| Afkir \(M\)", "AB": r"^SAP \| Afkir \(LA\)", "AC": r"^SAP \| Afkir \(LB\)", "AD": r"^SAP \| Afkir \(F\)"}
