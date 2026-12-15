@@ -240,13 +240,17 @@ def _isi_dept(bulan, dept_kode, hari=None):
                 df.loc[KE_NAMA[lb], "I"] += v
             elif lb == SNI:
                 df.loc[SNI, "I"] += v
-    # L, M, N afkir label (input foreman)
-    a = laporan.afkir(bulan)
-    if len(a):
-        a = a[a["bagian"] == ("QC SK" if dept_kode == "SK" else "QC")]
+    # L, M, N afkir label (input foreman) dan afkir proses: SATU sumber dengan laporan Afkir Label per karyawan (laporan.tabel),
+    # termasuk pembagian QC / QC SK (bagian karyawan), supaya TOTAL QC / TOTAL QC SK di sana = TOTAL + baris SNI di sini.
+    try:
+        lp = laporan.tabel(bulan)
+    except Exception:
+        lp = pd.DataFrame()
+    if len(lp):
+        lp = lp[lp["bagian"] == ("QC SK" if dept_kode == "SK" else "QC")]
         if sebagian:
-            a = a[a["tgl"].map(_hari).isin(hs)]
-        for lb, g in a.groupby("label"):
+            lp = lp[lp["tgl"].map(_hari).isin(hs)]
+        for lb, g in lp.groupby("label"):
             k = SNI if label.adalah_sni(lb) else KE_NAMA.get(lb)
             if k in df.index:
                 df.loc[k, "L"] += g["lengket"].sum()
@@ -283,24 +287,16 @@ def _isi_dept(bulan, dept_kode, hari=None):
         for k in n:
             for kol, op in OP_BODY.items():
                 df.loc[k, kol] += ops.get(op, 0)
-    # Afkir proses mengikuti input foreman (sama dengan laporan Label Afkir per karyawan): baris yang sudah diinput/diperbaiki foreman memakai angka foreman,
-    # selisihnya terhadap SAP (revisi) dibagikan ke M/LA/LB/F menurut porsi SAP (foreman hanya menyimpan satu total proses).
-    try:
-        lp = laporan.tabel(bulan, dengan_sap=True)
-    except Exception:
-        lp = pd.DataFrame()
+    # Afkir proses = angka laporan Afkir Label per karyawan (foreman bila sudah diinput/diperbaiki, SAP bila belum). Rincian M/LA/LB/F dari SAP
+    # disesuaikan dengan membagi selisihnya menurut porsi SAP (foreman hanya menyimpan satu total proses).
     if len(lp):
-        peta_d = {(p_, t_): d_ for p_, t_, d_ in zip(s_semua["prn"], s_semua["tgl"], s_semua["dept"])}  # dept menurut SAP (sama dengan kolom J, AA..AD)
-        lp["_d"] = [peta_d.get((str(p_), t_), "SK" if b_ == "QC SK" else "QC") for p_, t_, b_ in zip(lp["prn"], lp["tgl"], lp["bagian"])]
-        lp = lp[lp["_d"] == dept_kode]
-        if sebagian:
-            lp = lp[lp["tgl"].map(_hari).isin(hs)]
-        lp = lp[lp["label"].map(lambda x: not label.adalah_sni(x))]
-        dl = (lp["proses"] - lp["proses_sap"]).groupby(lp["label"]).sum()
-        for lb, d_ in dl.items():
+        eff = lp[lp["label"].map(lambda x: not label.adalah_sni(x))].groupby("label")["proses"].sum()
+        for lb, v in eff.items():
             k = KE_NAMA.get(lb)
-            if k in df.index and int(d_):
-                _bagi_proses(df, k, int(d_))
+            if k in df.index:
+                d_ = int(v) - int(df.loc[k, ["AA", "AB", "AC", "AD"]].sum())
+                if d_:
+                    _bagi_proses(df, k, d_)
     # SNI dijumlah dari baris CW (kecuali CW52J); CE7 ditambah semua warna
     for kol in ("G", "J", "O", "P", "Q", "R", "S", "AA", "AB", "AC", "AD"):
         df.loc[SNI, kol] = df.loc[CW_SNI, kol].sum()

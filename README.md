@@ -425,3 +425,7 @@ Jadwal Kerja (upload QC/SK + Setting Manual), Absensi, Lembur, tampilan admin ba
 - Afkir proses di **Rekapan Pemakaian** disamakan dengan laporan afkir per karyawan: baris yang sudah diinput/diperbaiki foreman memakai angka foreman, sisanya SAP. Selisih terhadap SAP dibagi ke M/LA/LB/F menurut porsi SAP (foreman hanya menyimpan satu total). Departemen QC/SK mengikuti SAP (sama dengan kolom bagus). Dicek: total bulanan dan tiap minggu sama dengan laporan karyawan.
 - Proses label SNI di laporan karyawan selalu = jumlah proses type CW karyawan itu hari itu.
 - Excel Label Afkir (pcs): ditambah judul "LAPORAN LABEL AFKIR <JENIS> / BULAN <BULAN TAHUN>" (gabung sel, tengah).
+
+### Tahap 11z17
+- Rekapan Pemakaian: kolom afkir (proses, lengket, kotor, garis) kini diambil dari **sumber yang sama** dengan laporan Afkir Label per karyawan (`laporan.tabel`), termasuk pembagian QC / QC SK (bagian karyawan). Diverifikasi: TOTAL + SNI per departemen = TOTAL QC / TOTAL QC SK laporan karyawan, per jenis afkir, untuk sebulan dan tiap minggu.
+- Tampilan Rekapan: baris baru **TOTAL + SNI** (jumlah label afkir sebenarnya; baris TOTAL lama tetap tanpa SNI sesuai format Excel). Penyebab "tidak sinkron" sebelumnya: laporan karyawan menghitung label SNI sebagai type tersendiri (CW + SNI = 2 label), sedangkan TOTAL Rekapan tidak memuat SNI; selain itu pembagian QC/SK berbeda.

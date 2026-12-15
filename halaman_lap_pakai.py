@@ -125,6 +125,10 @@ def _tabel(d):
     h += ("<tr class='tot'><td class='n' colspan='2'>TOTAL</td>" + "".join(f"<td>{_f(t[c])}</td>" for c, _ in KOLOM[2:-1])
           + f"<td>{(f'{t[chr(85)] * 100:.1f}%'.replace('.', ',') if t['J'] else '-')}</td></tr>")
     h += baris(R.SNI, 47, "sni")
+    # total label sebenarnya (type + SNI): inilah angka yang sama dengan TOTAL QC / TOTAL QC SK di laporan Afkir Label per karyawan
+    afk = ("K", "L", "M", "N", "O", "P", "Q", "R", "S", "T")
+    h += ("<tr class='tot'><td class='n' colspan='2'>TOTAL + SNI</td>"
+          + "".join(f"<td>{_f(t[c] + d.loc[R.SNI, c]) if c in afk else ''}</td>" for c, _ in KOLOM[2:-1]) + "<td></td></tr>")
     return h + "</table>"
 
 
@@ -136,7 +140,7 @@ if ringkas:
     df["T"] = df[["K", "L", "M", "N"]].sum(axis=1)
     df["U"] = [t / j if j else 0 for t, j in zip(df["T"], df["J"])]
 st.markdown(f"<div class='bungkus'>{_tabel(df)}</div>", unsafe_allow_html=True)
-st.caption("Baris CE7 = CE7 + semua warna. Baris SNI = jumlah semua type CW kecuali CW52J. TOTAL tidak memuat baris SNI. "
+st.caption("Baris CE7 = CE7 + semua warna. Baris SNI = jumlah semua type CW kecuali CW52J. TOTAL tidak memuat baris SNI; baris TOTAL + SNI = jumlah label afkir sebenarnya (type + label SNI), sama dengan TOTAL QC (atau TOTAL QC SK) pada laporan Afkir Label per karyawan. "
            "Stok sistem dan stok akhir aktual (kolom X, Y) serta stok body (AG–AM) ada di file Excel.")
 
 st.markdown("**Unduh Excel**")
