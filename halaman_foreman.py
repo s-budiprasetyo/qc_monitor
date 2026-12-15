@@ -8,7 +8,7 @@ import time
 import streamlit as st
 
 from core.hub import roda
-from core import akses, data, label, label_ui, laporan, stok
+from core import akses, bkb, data, label, label_ui, laporan, stok
 from core.store import BukuBulananBelumAda
 from core.ui import gaya_global, gaya_responsif, kepala, kontrol_jendela
 
@@ -545,8 +545,58 @@ def _tabel_terima(pref, tgl, dept):
     return hasil
 
 
+def _upload_bkb(oleh):
+    """Upload Excel BKB: menimpa input foreman pada minggu yang dicentang; distribusi QC<->SK tidak disentuh."""
+    with st.expander("⬆ UPLOAD EXCEL BKB (dari Packing)", expanded=False):
+        st.caption("Dibaca: sheet BKB QC (H2:AN53) dan BKB SK (C2:AI53). Input foreman pada minggu yang DICENTANG diganti isi file; minggu yang tidak dicentang dan semua distribusi QC↔SK tidak berubah.")
+        f = st.file_uploader("File BKB (.xlsx)", type=["xlsx"], key="bkb_file")
+        if f is None:
+            return
+        hasil, asing, galat = bkb.baca(f)
+        if galat:
+            st.error(galat)
+            return
+        b0 = bkb.bulan_dari_nama(f.name) or label.hari_ini()[:7]
+        c = st.columns(2)
+        th = int(c[0].number_input("Tahun", 2024, 2100, int(b0[:4]), key="bkb_th"))
+        bl = int(c[1].number_input("Bulan", 1, 12, int(b0[5:]), key="bkb_bl"))
+        bulan = f"{th}-{bl:02d}"
+        from core.rekap_pakai import minggu_hari
+        mg = [n for n in range(1, 6) if minggu_hari(n, bulan)]
+        st.markdown("**Pakai file ini sampai minggu berapa?** (centang minggu yang diambil dari file)")
+        cc = st.columns(len(mg))
+        pilih = []
+        rs = bkb.ringkas(hasil, bulan, mg)
+        for col, n in zip(cc, mg):
+            hr = minggu_hari(n, bulan)
+            if col.checkbox(f"Minggu {n}", key=f"bkb_m{n}_{bulan}", help=f"Tanggal {hr[0]}–{hr[-1]}"):
+                pilih.append(n)
+            col.caption(f"tgl {hr[0]}–{hr[-1]}  \nQC {rs[n].get('QC', 0):,} · SK {rs[n].get('SK', 0):,}".replace(",", "."))
+        if asing:
+            st.warning("Type tidak dikenal (DILEWATI): " + ", ".join(f"{k} ({v:,})".replace(",", ".") for k, v in asing.items()) + ". Tambahkan di master type bila perlu.")
+        if not pilih:
+            st.info("Centang minimal satu minggu.")
+            return
+        dept = akses.dept_boleh()
+        hari = sorted({d for n in pilih for d in minggu_hari(n, bulan)})
+        lama = stok.terima_daftar(bulan)
+        if len(lama):
+            lama = lama[lama["tgl"].map(lambda x: int(str(x)[8:10])).isin(hari) & lama["dept"].isin(dept)]
+            lama = lama[~lama["sumber"].astype(str).eq("Gudang konsumen")] if "sumber" in lama.columns else lama
+        st.markdown(f"Akan DIGANTI: **{len(lama)}** input lama pada minggu {', '.join(map(str, pilih))} → diganti **{sum(rs[n].get(d, 0) for n in pilih for d in dept):,}** pcs dari file ({', '.join(dept)}).".replace(",", "."))
+        ai = stok.adjust_terakhir(dept[0] if len(dept) == 1 else None)
+        if ai and f"{bulan}-{hari[0]:02d}" <= ai["tgl"]:
+            st.warning(f"Tanggal ini sudah dilewati ADJUST stok opname {label_ui.tgl_id(ai['tgl'])}. Angka SISTEM pada opname itu ikut berubah.")
+        if st.button("TERAPKAN KE INPUT LABEL BAGUS", type="primary", width="stretch", key="bkb_terap"):
+            with st.spinner("Menyimpan…"):
+                r = bkb.terapkan(bulan, pilih, hasil, oleh, tuple(dept))
+            st.session_state["il_toast"] = f"BKB diterapkan: {r['hapus']} input lama diganti {r['tambah']} baris dari file."
+            st.rerun(scope="fragment")
+
+
 def _tab_terima(oleh):
     """Label diterima dari packing = menambah stok Foreman departemen (QC atau SK)."""
+    _upload_bkb(oleh)
     dept = _pilih_dept("il_dept_t", "Masuk ke stok Foreman")
     tgl = st.date_input("Tanggal diterima", value=label.hari_ini(), format="DD/MM/YYYY", key="il_tgl_t")
     st.caption("Klik baris kosong di kolom TYPE untuk memilih type, lalu isi jumlah (pcs). Sisa stok muncul setelah type dipilih.")

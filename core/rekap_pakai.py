@@ -240,6 +240,21 @@ def _isi_dept(bulan, dept_kode, hari=None):
                 df.loc[KE_NAMA[lb], "I"] += v
             elif lb == SNI:
                 df.loc[SNI, "I"] += v
+    # distribusi QC <-> SK: netto per departemen (diterima dari dept lain +, diberikan ke dept lain -)
+    dd = data.baca("label_distribusi")
+    if len(dd):
+        dd = dd[dd["tgl"].astype(str).str[:7] == bulan].copy()
+        if sebagian:
+            dd = dd[dd["tgl"].map(_hari).isin(hs)]
+        dd["jumlah"] = _angka(dd["jumlah"])
+        sk = lambda x: "SK" if str(x).strip().upper() in ("SK", "FOREMAN SK") else "QC"
+        for r in dd.itertuples():
+            lb = SNI if label.adalah_sni(r.label) else r.label
+            n = (r.jumlah if sk(r.ke) == dept_kode else 0) - (r.jumlah if sk(r.dari) == dept_kode else 0)
+            if lb in KE_NAMA:
+                df.loc[KE_NAMA[lb], "I"] += n
+            elif lb == SNI:
+                df.loc[SNI, "I"] += n
     # L, M, N afkir label (input foreman) dan afkir proses: SATU sumber dengan laporan Afkir Label per karyawan (laporan.tabel),
     # termasuk pembagian QC / QC SK (bagian karyawan), supaya TOTAL QC / TOTAL QC SK di sana = TOTAL + baris SNI di sini.
     try:
