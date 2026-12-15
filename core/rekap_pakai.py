@@ -105,7 +105,7 @@ def _rencana(bulan, dept_kode, hari=None):
 def _sap(bulan):
     """DataFrame[dept, op, label, bagus, aftot, AA..AD] per baris SAP (Transaction Date = hari kerja)."""
     h = logic.hasil_bulan(bulan)
-    kosong = pd.DataFrame(columns=["dept", "op", "label", "bagus", "aftot", "AA", "AB", "AC", "AD", "tgl"])
+    kosong = pd.DataFrame(columns=["dept", "op", "label", "bagus", "aftot", "AA", "AB", "AC", "AD", "tgl", "prn"])
     if h.empty:
         return kosong, False
     h = h.copy()
@@ -123,7 +123,8 @@ def _sap(bulan):
     peta = {(t, w): label.label_untuk_sap(t, w, tabel)[0] for t, w in h[["type", "_w"]].drop_duplicates().itertuples(index=False)}
     h["label"] = [peta[(t, w)] for t, w in zip(h["type"], h["_w"])]
     h = h[h["label"] != ""]
-    return h[["dept", "op", "label", "bagus", "aftot", "AA", "AB", "AC", "AD", "tgl"]], col_tot is not None
+    h["prn"] = h["prn"].astype(str) if "prn" in h.columns else ""
+    return h[["dept", "op", "label", "bagus", "aftot", "AA", "AB", "AC", "AD", "tgl", "prn"]], col_tot is not None
 
 
 def _tambah_nama(df, kolom, nama, nilai):
@@ -143,6 +144,32 @@ def _tgl_hitung(akhir, awal=None):
         return None
     t = sorted({x for x in d["tgl"].astype(str) if x <= akhir and (awal is None or x >= awal)})
     return t[-1] if t else None
+
+
+def _bagi_proses(df, k, delta):
+    """Tambahkan delta (boleh negatif) ke AA..AD baris k menurut porsi SAP; jumlah total tepat bertambah delta (tidak ada kolom yang negatif)."""
+    kol = ["AA", "AB", "AC", "AD"]
+    w = [max(float(df.loc[k, c]), 0.0) for c in kol]
+    tot = sum(w)
+    if delta < 0:
+        delta = -min(-delta, int(tot))
+    if not delta:
+        return
+    if tot <= 0:
+        df.loc[k, "AA"] += delta
+        return
+    sisa, hasil = abs(delta), []
+    for c, x in zip(kol, w):
+        part = abs(delta) * x / tot
+        hasil.append([c, int(part), part - int(part), x])
+    sisa -= sum(h[1] for h in hasil)
+    for h in sorted(hasil, key=lambda h: -h[2])[:sisa]:
+        h[1] += 1
+    tanda = 1 if delta > 0 else -1
+    for c, n, _, x in hasil:
+        if tanda < 0:
+            n = min(n, int(x))
+        df.loc[k, c] += tanda * n
 
 
 def _isi_dept(bulan, dept_kode, hari=None):
@@ -229,6 +256,7 @@ def _isi_dept(bulan, dept_kode, hari=None):
     s, ada_tot = _sap(bulan)
     if not ada_tot and len(s):
         cat.append("Kolom 'Afkir Total' tidak ditemukan di data SAP: O sampai S kosong.")
+    s_semua = s
     s = s[s["dept"] == dept_kode]
     if sebagian and len(s):
         s = s[s["tgl"].map(_hari).isin(hs)]
@@ -255,6 +283,24 @@ def _isi_dept(bulan, dept_kode, hari=None):
         for k in n:
             for kol, op in OP_BODY.items():
                 df.loc[k, kol] += ops.get(op, 0)
+    # Afkir proses mengikuti input foreman (sama dengan laporan Label Afkir per karyawan): baris yang sudah diinput/diperbaiki foreman memakai angka foreman,
+    # selisihnya terhadap SAP (revisi) dibagikan ke M/LA/LB/F menurut porsi SAP (foreman hanya menyimpan satu total proses).
+    try:
+        lp = laporan.tabel(bulan, dengan_sap=True)
+    except Exception:
+        lp = pd.DataFrame()
+    if len(lp):
+        peta_d = {(p_, t_): d_ for p_, t_, d_ in zip(s_semua["prn"], s_semua["tgl"], s_semua["dept"])}  # dept menurut SAP (sama dengan kolom J, AA..AD)
+        lp["_d"] = [peta_d.get((str(p_), t_), "SK" if b_ == "QC SK" else "QC") for p_, t_, b_ in zip(lp["prn"], lp["tgl"], lp["bagian"])]
+        lp = lp[lp["_d"] == dept_kode]
+        if sebagian:
+            lp = lp[lp["tgl"].map(_hari).isin(hs)]
+        lp = lp[lp["label"].map(lambda x: not label.adalah_sni(x))]
+        dl = (lp["proses"] - lp["proses_sap"]).groupby(lp["label"]).sum()
+        for lb, d_ in dl.items():
+            k = KE_NAMA.get(lb)
+            if k in df.index and int(d_):
+                _bagi_proses(df, k, int(d_))
     # SNI dijumlah dari baris CW (kecuali CW52J); CE7 ditambah semua warna
     for kol in ("G", "J", "O", "P", "Q", "R", "S", "AA", "AB", "AC", "AD"):
         df.loc[SNI, kol] = df.loc[CW_SNI, kol].sum()

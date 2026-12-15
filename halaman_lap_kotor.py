@@ -217,13 +217,22 @@ def _excel_tampilan():
     ws = wb.active
     ws.title = ("Afkir per karyawan" if KARY else "Afkir per type")[:31]
     kolom = [judul_kol] + [str(i) for i in range(1, jml + 1)] + ["TOTAL"]
+    ws.append([f"LAPORAN LABEL AFKIR {pil.upper().replace('LABEL ', '')}{'' if KARY else ' PER TYPE'}\nBULAN {NAMA_BULAN[int(bulan[5:])].upper()} {bulan[:4]}" + ("" if str(pab).lower() == "gabungan" else f" · {str(pab).upper()}")])
+    ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=len(kolom))
+    from openpyxl.styles import Border, Side
+    _t = Side(style="thin")
+    ws["A1"].font = Font(name="Calibri", size=20)
+    ws["A1"].alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+    for c in range(1, len(kolom) + 1):
+        ws.cell(1, c).border = Border(left=_t if c == 1 else None, right=_t if c == len(kolom) else None, top=_t, bottom=_t)
+    ws.row_dimensions[1].height = 56
     ws.append(kolom)
     for k_, n_ in zip(kunci, nama_baris):
         ws.append([n_] + [None if int(angka.loc[k_, c]) == 0 else int(angka.loc[k_, c]) for c in kolom[1:]])
     biru, abu = PatternFill("solid", fgColor="1A5FC8"), PatternFill("solid", fgColor="EEF4FF")
-    for c in ws[1]:
+    for c in ws[2]:
         c.font, c.fill, c.alignment = Font(bold=True, color="FFFFFF", name="Arial"), biru, Alignment(horizontal="center")
-    for i, k_ in enumerate(kunci, start=2):
+    for i, k_ in enumerate(kunci, start=3):
         tebal = k_ == "TOTAL" or str(k_).startswith("SUB|")
         for c in ws[i]:
             c.font = Font(bold=tebal or c.column == 1 or c.column == len(kolom), name="Arial")
@@ -233,8 +242,8 @@ def _excel_tampilan():
                 c.alignment = Alignment(horizontal="right")
     ws.column_dimensions["A"].width = 30 if KARY else 14
     for i in range(2, len(kolom) + 1):
-        ws.column_dimensions[ws.cell(1, i).column_letter].width = 7 if i < len(kolom) else 9
-    ws.freeze_panes = "B2"
+        ws.column_dimensions[ws.cell(2, i).column_letter].width = 7 if i < len(kolom) else 9
+    ws.freeze_panes = "B3"
     ws.append([])
     ws.append([f"{pil} · {pab} · {NAMA_BULAN[int(bulan[5:])]} {bulan[:4]} · satuan pcs"])
     buf = io.BytesIO()

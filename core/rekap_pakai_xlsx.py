@@ -274,6 +274,7 @@ def _sheet_bulan(wb, bulan, dept, prev_sheet, riwayat, hari=None, per=None, ring
                "STOK AKHIR = hasil hitung aktual (opname) terbaru di dalam periode, kosong bila tidak ada. Stok body hanya ada di laporan sebulan penuh."] + cat
     aturan = ["Baris CE7 = CE7 + semua warna; baris SNI = jumlah semua type CW kecuali CW52J.",
               "Stok sistem = (stok bulan lalu + pengambilan) - (pcs bagus OP100 + afkir proses + lengket + kotor + garis). Afkir OP105-OP120 sudah termasuk dalam bagus OP100.",
+              "Afkir proses mengikuti input/perbaikan foreman (sama dengan laporan afkir per karyawan); bila belum diinput foreman diambil dari SAP. Rincian M/LA/LB/F dibagi menurut porsi SAP.",
               "Kolom biru = angka dari aplikasi (nilai); hitam = rumus."] + cat
     for i, t in enumerate(aturan):
         ws[f"E{BARIS_Y + 3 + i}"] = t

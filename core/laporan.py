@@ -131,7 +131,7 @@ def afkir(bulan):
     return g
 
 
-def tabel(bulan, op100=True):
+def tabel(bulan, op100=True, dengan_sap=False):
     """Satu baris per (hari, karyawan, label) dengan pcs bagus SAP. Label SNI memakai jumlah pcs bagus semua type CW.
     Karyawan/hari/label yang ada di SAP tetapi belum diinput afkirnya tetap muncul dengan afkir 0 (-> 0%)."""
     a = afkir(bulan)
@@ -160,12 +160,19 @@ def tabel(bulan, op100=True):
             pro[(p, t, k_)] = pro.get((p, t, k_), 0) + pr
     # Proses: baris yang SUDAH diinput/diperbaiki foreman memakai angka tersimpan dari foreman (final, walau beda dengan SAP);
     # baris yang belum diinput (hanya ada di SAP) memakai SAP (M + LA + LB + F, OP100).
+    a["proses_sap"] = [pro.get((p, t, (ind or lb)), 0) if proses_berlaku(lb) else 0 for p, t, lb, ind in zip(a["prn"], a["tgl"], a["label"], a["induk"])]
     stored = [int(x) for x in a["proses"]]
     a["proses"] = [(stored[i] if i < n_input else pro.get((p, t, (ind or lb)), 0)) if proses_berlaku(lb) else 0
                    for i, (p, t, lb, ind) in enumerate(zip(a["prn"], a["tgl"], a["label"], a["induk"]))]
+    # label SNI = jumlah semua type CW pada hari itu: proses SNI selalu = jumlah proses type CW (efektif) karyawan itu, agar tak bisa selisih
+    cw = {}
+    for p, t, lb, v in zip(a["prn"], a["tgl"], a["label"], a["proses"]):
+        if label.punya_sni(lb):
+            cw[(p, t)] = cw.get((p, t), 0) + int(v)
+    a["proses"] = [cw.get((p, t), 0) if label.adalah_sni(lb) else int(v) for p, t, lb, v in zip(a["prn"], a["tgl"], a["label"], a["proses"])]
     a["bagus"] = [peta.get((p, t, (ind or lb)), 0) for p, t, lb, ind in zip(a["prn"], a["tgl"], a["label"], a["induk"])]
     a["bagus"] = a["bagus"].astype(int)
-    return a.sort_values(["bagian", "nama", "tgl", "label"])[KOLOM].reset_index(drop=True)
+    return a.sort_values(["bagian", "nama", "tgl", "label"])[KOLOM + (["proses_sap"] if dengan_sap else [])].reset_index(drop=True)
 
 
 def shift_sore(bulan):

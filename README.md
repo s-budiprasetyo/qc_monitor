@@ -420,3 +420,8 @@ Jadwal Kerja (upload QC/SK + Setting Manual), Absensi, Lembur, tampilan admin ba
 
 ### Tahap 11z15
 - Laporan QC (Label Afkir pcs, % Afkir, rincian): **Afkir Proses mengikuti input foreman**. Baris karyawan/hari/type yang sudah diinput atau diperbaiki foreman memakai angka tersimpan dari foreman (final); baris yang belum diinput memakai SAP (M+LA+LB+F, OP100). Menggantikan aturan 11z8 ("selalu SAP"). Sekarang laporan, halaman input foreman, dan buku stok memakai angka yang sama. Rekapan Pemakaian (kolom afkir proses) masih dari SAP.
+
+### Tahap 11z16
+- Afkir proses di **Rekapan Pemakaian** disamakan dengan laporan afkir per karyawan: baris yang sudah diinput/diperbaiki foreman memakai angka foreman, sisanya SAP. Selisih terhadap SAP dibagi ke M/LA/LB/F menurut porsi SAP (foreman hanya menyimpan satu total). Departemen QC/SK mengikuti SAP (sama dengan kolom bagus). Dicek: total bulanan dan tiap minggu sama dengan laporan karyawan.
+- Proses label SNI di laporan karyawan selalu = jumlah proses type CW karyawan itu hari itu.
+- Excel Label Afkir (pcs): ditambah judul "LAPORAN LABEL AFKIR <JENIS> / BULAN <BULAN TAHUN>" (gabung sel, tengah).
