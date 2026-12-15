@@ -158,10 +158,11 @@ def tabel(bulan, op100=True):
         for k_ in pasangan(lb):  # SNI = jumlah semua type CW operator itu hari itu; CE7 = CE7 + semua warna
             peta[(p, t, k_)] = peta.get((p, t, k_), 0) + v
             pro[(p, t, k_)] = pro.get((p, t, k_), 0) + pr
-    # Proses = SELALU dari SAP (M + LA + LB + F, OP100), sama dengan kolom K di Rekapan Pemakaian. Angka Proses yang tersimpan di input foreman hanya salinan saat input
-    # (bisa basi bila SAP di-upload ulang / dikoreksi, atau sudah diubah tangan), jadi tidak dipakai untuk laporan.
-    a["proses"] = [pro.get((p, t, (ind or lb)), 0) if proses_berlaku(lb) else 0
-                   for p, t, lb, ind in zip(a["prn"], a["tgl"], a["label"], a["induk"])]
+    # Proses: baris yang SUDAH diinput/diperbaiki foreman memakai angka tersimpan dari foreman (final, walau beda dengan SAP);
+    # baris yang belum diinput (hanya ada di SAP) memakai SAP (M + LA + LB + F, OP100).
+    stored = [int(x) for x in a["proses"]]
+    a["proses"] = [(stored[i] if i < n_input else pro.get((p, t, (ind or lb)), 0)) if proses_berlaku(lb) else 0
+                   for i, (p, t, lb, ind) in enumerate(zip(a["prn"], a["tgl"], a["label"], a["induk"]))]
     a["bagus"] = [peta.get((p, t, (ind or lb)), 0) for p, t, lb, ind in zip(a["prn"], a["tgl"], a["label"], a["induk"])]
     a["bagus"] = a["bagus"].astype(int)
     return a.sort_values(["bagian", "nama", "tgl", "label"])[KOLOM].reset_index(drop=True)

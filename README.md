@@ -417,3 +417,6 @@ Jadwal Kerja (upload QC/SK + Setting Manual), Absensi, Lembur, tampilan admin ba
 ### Tahap 11z14
 - Upload Rencana Produksi → **SK Refiring**: baca Master QC-SK RF (.xls; hanya sheet "Input SK"). RF tidak punya rencana → dipakai aktual Bagus OP100 (Pekerjaan 100) per tanggal & type; pabrik dari kolom PB ('1' = P1, '.1.' = P2, '-' diabaikan); "(M)"/"(BC)" digabung ke type dasar; type CRJP & spare diabaikan. Kolom dicari lewat judul. Yang tersimpan hanya hasil ringkas per tanggal & type (bukan file mentah); upload ulang menggantikan data RF bulan itu (kedua pabrik). Dicocokkan dengan sheet "PCS BAGUS LABEL" contoh (total 3.439 pcs, mingguan sama).
 - Rekapan Pemakaian SK: Rencana = rencana Firstfiring + aktual bagus Refiring (mingguan maupun bulanan). Perlu `xlrd` (requirements.txt).
+
+### Tahap 11z15
+- Laporan QC (Label Afkir pcs, % Afkir, rincian): **Afkir Proses mengikuti input foreman**. Baris karyawan/hari/type yang sudah diinput atau diperbaiki foreman memakai angka tersimpan dari foreman (final); baris yang belum diinput memakai SAP (M+LA+LB+F, OP100). Menggantikan aturan 11z8 ("selalu SAP"). Sekarang laporan, halaman input foreman, dan buku stok memakai angka yang sama. Rekapan Pemakaian (kolom afkir proses) masih dari SAP.
