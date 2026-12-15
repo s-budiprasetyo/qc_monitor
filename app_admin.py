@@ -417,12 +417,18 @@ def dlg_rencana():
     jenis = st.segmented_control("Jenis file", ["QC + KAMA", "SK Firstfiring", "SK Refiring"], default="QC + KAMA", key="rp_jenis") or "QC + KAMA"
     kode_sk = {"SK Firstfiring": "SK-FF", "SK Refiring": "SK-RF"}.get(jenis)
     if kode_sk:
-        st.caption("File rencana SK dipisah: Firstfiring dan Refiring masing-masing per pabrik. Pilih jenis file di atas sebelum upload.")
-    fs = st.file_uploader(f"► Upload Rencana Produksi {jenis} (boleh beberapa file)", type=["xlsx"], key=f"rp_file_{kode_sk or 'qc'}", accept_multiple_files=True)
+        st.caption("File rencana SK dipisah. **Firstfiring**: Draft Rencana Produksi dan Bagus QC SK (blok Quality Control). **Refiring**: Master QC-SK RF (.xls, sheet Input SK) — RF tidak punya rencana sehingga dipakai aktual Bagus OP100; hanya hasil ringkas yang disimpan, upload ulang menggantikan data lama. Pilih jenis file di atas sebelum upload.")
+    fs = st.file_uploader(f"► Upload Rencana Produksi {jenis} (boleh beberapa file)", type=(["xls", "xlsx"] if kode_sk == "SK-RF" else ["xlsx"]), key=f"rp_file_{kode_sk or 'qc'}", accept_multiple_files=True)
     hasil = []
     for f in fs or []:
         try:
-            if kode_sk:
+            multi = rencana.baca_sk_ff(f) if kode_sk == "SK-FF" else (rencana.baca_rf_master(f) if kode_sk == "SK-RF" else None)
+            if multi:  # format 'Draft Rencana Produksi dan Bagus QC SK First Firing': FORMING 1-4 = pabrik 1, 5-8 = pabrik 2 dalam satu file
+                bl_isi, per_pab, warn_ = multi
+                for w_ in warn_:
+                    st.warning(f"{f.name}: {w_}")
+                pabrik, o = None, {kode_sk: per_pab}
+            elif kode_sk:
                 pabrik, hh, _ = rencana.baca_sk(f, f.name)
                 pabrik = st.selectbox(f"Pabrik untuk {f.name}", ["1", "2"], index=int(pabrik) - 1, key=f"rp_pab_{f.name}")
                 o = {kode_sk: hh}
@@ -432,20 +438,26 @@ def dlg_rencana():
         except Exception as e:
             st.error(f"{f.name}: {e}")
             continue
-        bl = rencana.bulan_dari_nama(f.name)
+        bl = (bl_isi if multi else None) or rencana.bulan_dari_nama(f.name)
         _now = datetime.now(data.WIB)
         _opsi = [f"{_now.year + (_now.month - 1 + d) // 12}-{(_now.month - 1 + d) % 12 + 1:02d}" for d in range(-2, 4)]
         if bl and bl not in _opsi:
             _opsi.append(bl)
         bl = st.selectbox(f"Bulan untuk {f.name}" + ("" if bl else " (nama file tidak memuat bulan — pilih!)"), sorted(_opsi),
                           index=sorted(_opsi).index(bl or _now.strftime("%Y-%m")), format_func=rencana.nama_bulan, key=f"rp_bln_{f.name}")
-        hasil.append((f.name, pabrik, o, bl))
+        if multi:
+            for pb_, hh_ in per_pab.items():
+                hasil.append((f.name, pb_, {kode_sk: hh_}, bl, True))
+            ring = " · ".join(f"Pabrik {pb_}: {int(hh_[0]['periksa'].sum()):,}" for pb_, hh_ in per_pab.items()).replace(",", ".")
+            st.success(f"{rencana.DEPT_SK.get(kode_sk, kode_sk)} · {rencana.nama_bulan(bl)} · {ring} " + ("(aktual bagus OP100 dari sheet Input SK; pabrik dari kolom PB; menggantikan data RF bulan ini)" if kode_sk == "SK-RF" else "(pabrik dibaca dari nomor FORMING; bulan dari isi file)"))
+            continue
+        hasil.append((f.name, pabrik, o, bl, False))
         ring = " · ".join(f"{rencana.DEPT_SK.get(k, k)} {int(v[0]['periksa'].sum()):,}" for k, v in o.items()).replace(",", ".")
         st.success(f"Pabrik {pabrik} · {rencana.nama_bulan(bl)} · {ring}")
     if hasil and st.button("SIMPAN RENCANA PRODUKSI", type="primary", width="stretch", key="rp_simpan"):
         with st.spinner("Menyimpan…"):
-            for nama, pabrik, o, bl in hasil:
-                rencana.simpan(bl, pabrik, o, nama)
+            for nama, pabrik, o, bl, lintas in hasil:
+                rencana.simpan(bl, pabrik, o, nama, lintas_pabrik=lintas)
             data.catat_update("RENCANA PRODUKSI")
         st.session_state["rp_ok"] = True
         st.rerun(scope="fragment")

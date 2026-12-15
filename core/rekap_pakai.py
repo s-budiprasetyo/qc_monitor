@@ -84,15 +84,18 @@ def minggu_hari(n, bulan):
 
 
 def _rencana(bulan, dept_kode, hari=None):
-    dk = "QC" if dept_kode == "QC" else "SK-FF"
-    if hari is not None:
-        h = rencana.harian(bulan, dk)
-        if h.empty:
-            return {}
-        h = h[h["tgl"].isin(set(hari))]
-        p = h.groupby("type")["jumlah"].sum().to_dict()
-    else:
-        p = rencana.per_type(bulan, dk)
+    # SK = rencana Firstfiring + aktual (bagus OP100) Refiring, karena RF tidak punya rencana
+    p = {}
+    for dk in (["QC"] if dept_kode == "QC" else ["SK-FF", "SK-RF"]):
+        if hari is not None:
+            h = rencana.harian(bulan, dk)
+            if h.empty:
+                continue
+            q = h[h["tgl"].isin(set(hari))].groupby("type")["jumlah"].sum().to_dict()
+        else:
+            q = rencana.per_type(bulan, dk)
+        for k, v in q.items():
+            p[k] = p.get(k, 0) + v
     out = {}
     for k, v in p.items():
         out[_kunci_rencana(k)] = out.get(_kunci_rencana(k), 0) + int(v)
@@ -144,8 +147,8 @@ def _tgl_hitung(akhir, awal=None):
 
 def _isi_dept(bulan, dept_kode, hari=None):
     """DataFrame (baris = NAMA + SNI, kolom = KOLOM_ANGKA) untuk satu departemen + catatan.
-    hari = daftar tanggal (mis. minggu terpilih); None = satu bulan penuh. Untuk sebagian tanggal: H = stok sistem di awal tanggal pertama
-    (stok bulan lalu + pengambilan − pemakaian sampai sehari sebelumnya), stok akhir aktual & stok body dikosongkan."""
+    hari = daftar tanggal (mis. minggu terpilih); None = satu bulan penuh. Untuk sebagian tanggal: H = stok awal periode (stok sistem akhir hari sebelum tanggal pertama; sudah memuat adjust opname),
+    Y = hasil hitung aktual terbaru di dalam periode (bila ada), stok body dikosongkan."""
     df, cat = _kosong(), []
     sebagian = hari is not None
     hs = set(hari) if sebagian else None
@@ -161,12 +164,15 @@ def _isi_dept(bulan, dept_kode, hari=None):
     # H stok bulan lalu / Y stok akhir (hitung aktual)
     sebelum = bulan_sebelum(bulan)
     t_h = _tgl_hitung(sebelum + "-31", sebelum + "-01")
-    if sebagian:  # kolom stok = stok sistem AKHIR hari terakhir periode (shift B), bukan penjumlahan; ledger yang sama dengan Telusur Stok
-        from core import stok
+    awal_tgl = akhir_tgl = None
+    if sebagian:  # H = stok awal periode = stok sistem akhir hari sebelum tanggal pertama (ledger yang sama dengan Telusur Stok; sudah memuat adjust opname)
+        from datetime import date, timedelta
+        awal_tgl = (date(int(bulan[:4]), int(bulan[5:]), min(hari)) - timedelta(days=1)).isoformat()
         akhir_tgl = f"{bulan}-{max(hari):02d}"
-        if akhir_tgl < stok.MULAI:
-            cat.append(f"Stok sistem baru dihitung sejak {stok.MULAI[8:]}-{stok.MULAI[5:7]}-{stok.MULAI[:4]}: stok pada {akhir_tgl[8:]}-{akhir_tgl[5:7]} belum bermakna.")
-        for lb, v in stok.saldo_akhir_dept(akhir_tgl, dept_kode).items():
+        from core import stok
+        if awal_tgl < stok.MULAI:
+            cat.append(f"Stok sistem baru dihitung sejak {stok.MULAI[8:]}-{stok.MULAI[5:7]}-{stok.MULAI[:4]}: stok awal periode sebelum tanggal itu belum bermakna.")
+        for lb, v in stok.saldo_akhir_dept(awal_tgl, dept_kode).items():
             k = SNI if label.adalah_sni(lb) else KE_NAMA.get(lb)
             if k in df.index:
                 df.loc[k, "H"] += v
@@ -178,16 +184,19 @@ def _isi_dept(bulan, dept_kode, hari=None):
                 df.loc[SNI, "H"] = v
     else:
         cat.append(f"Stok bulan lalu ({NAMA_BULAN[int(sebelum[5:])]}): belum ada hasil hitung aktual akhir bulan.")
-    t_y = None if sebagian else _tgl_hitung(bulan + "-31", bulan + "-01")
-    if sebagian:
-        pass
-    elif t_y:
+    if sebagian:  # stok akhir aktual = hasil hitung (opname) terbaru di dalam periode, bila ada
+        t_y = _tgl_hitung(akhir_tgl, f"{bulan}-{min(hari):02d}")
+        if not t_y:
+            cat.append("Tidak ada hasil hitung aktual (opname) di dalam periode ini: kolom stok akhir kosong.")
+    else:
+        t_y = _tgl_hitung(bulan + "-31", bulan + "-01")
+    if t_y:
         for lb, v in _hitung_aktual(t_y, dept_kode).items():
             if lb in KE_NAMA:
                 df.loc[KE_NAMA[lb], "Y"] = v
             elif lb == SNI:
                 df.loc[SNI, "Y"] = v
-    else:
+    elif not sebagian:
         cat.append("Stok akhir: belum ada hasil hitung aktual di bulan ini.")
     # I pengambilan
     t = data.baca("label_terima")

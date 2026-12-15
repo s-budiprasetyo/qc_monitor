@@ -75,7 +75,7 @@ ringkas = _tv == "Ringkas"
 hari = sorted(d for n in pilih for d in R.minggu_hari(n, bulan)) or None
 if hari:
     st.caption("Periode: minggu " + " + ".join(map(str, pilih)) + f". Rencana, pengambilan, bagus, dan afkir = jumlah tanggal yang dicentang. "
-               f"STOK = stok sistem akhir tanggal {hari[-1]} (shift B, minggu terakhir yang dicentang), bukan dijumlah. Stok aktual hasil hitung & stok body hanya ada di laporan sebulan penuh (Excel).")
+               f"STOK AWAL = stok sistem akhir tanggal {hari[0] - 1 if hari[0] > 1 else 'akhir bulan lalu'} (sudah memuat adjust opname), bukan dijumlah. Stok sistem akhir periode (= stok awal + pengambilan − bagus − afkir) dan stok akhir aktual hasil hitung ada di Excel; stok body hanya di laporan sebulan penuh.")
     if len(pilih) > 1 and pilih != list(range(pilih[0], pilih[-1] + 1)):
         st.caption("Minggu yang dicentang tidak berurutan: kolom STOK tetap stok akhir minggu terakhir, sehingga tidak lagi sama dengan stok awal + pengambilan − pemakaian.")
 
@@ -92,7 +92,7 @@ elif bulan in riw:
 else:
     df, cat = _muat(bulan, dept, (data.versi(), _sidik_rencana(bulan)), tuple(hari) if hari else None)
     _sid = _sidik_rencana(bulan)
-    _ds = {"QC": ("QC",), "SK": ("SK-FF",), "GAB": ("QC", "SK-FF")}[dept]
+    _ds = {"QC": ("QC",), "SK": ("SK-FF", "SK-RF"), "GAB": ("QC", "SK-FF", "SK-RF")}[dept]
     _f_ = [x for x in _sid if x[1] in _ds]
     if _f_:
         st.caption("Rencana produksi dipakai: " + " · ".join(f"{x[1]} pabrik {x[0]}: {x[2]} ({x[3]})" for x in _f_))
@@ -100,7 +100,7 @@ else:
 if cat:
     st.markdown("<div class='peringatan'>" + "<br>".join("• " + t for t in cat) + "</div>", unsafe_allow_html=True)
 
-KOLOM = [("E", "NO"), ("F", "TYPE"), ("G", "RENCANA<br>PRODUKSI"), ("H", f"STOK<br>{R.NAMA_BULAN[int(R.bulan_sebelum(bulan)[5:])].upper()}" if not hari else "STOK SISTEM<br>AKHIR"), ("I", "PENGAMBILAN<br>(BKB)"),
+KOLOM = [("E", "NO"), ("F", "TYPE"), ("G", "RENCANA<br>PRODUKSI"), ("H", f"STOK<br>{R.NAMA_BULAN[int(R.bulan_sebelum(bulan)[5:])].upper()}" if not hari else "STOK AWAL<br>PERIODE"), ("I", "PENGAMBILAN<br>(BKB)"),
          ("J", "BAGUS<br>OP100"), ("K", "AFKIR<br>PROSES"), ("L", "LENGKET"), ("M", "KOTOR"), ("N", "GARIS"), ("O", "PERBAIKAN"), ("P", "GERINDA"),
          ("Q", "CEK<br>ULANG"), ("R", "TAP &<br>TAD"), ("S", "SETTING<br>CR"), ("T", "TOTAL<br>RUSAK"), ("U", "% AFKIR")]
 

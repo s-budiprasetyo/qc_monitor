@@ -404,3 +404,16 @@ Jadwal Kerja (upload QC/SK + Setting Manual), Absensi, Lembur, tampilan admin ba
 ### Tahap 11z11
 - Menu Kolaborasi dihapus (terwakili Rekapan Pemakaian).
 - Rekapan Pemakaian: pilihan tampilan **Ringkas | Lengkap**. Ringkas menyembunyikan Perbaikan, Gerinda, Cek Ulang, TAP & TAD, Setting CR; TOTAL RUSAK & % AFKIR dihitung hanya dari afkir proses + lengket + kotor + garis. Excel unduhan selalu mengikuti tampilan terpilih. Header Excel dirapikan (judul tengah, header biru tua, kotak tanda tangan, cetak landscape).
+
+### Tahap 11z12
+- Excel Rekapan Pemakaian disamakan dengan contoh revisi manual (minggu 2): header tabel utama polos, header kolom tambahan biru tua; judul dalam kotak, kotak tanda tangan (Dibuat/Diperiksa/Disetujui; Foreman/Supervisor/Manager); "Periode : 5 - 11 Desember 2026"; bingkai tebal; tanpa garis kisi; tanpa freeze pane; cetak landscape.
+- Tampilan Ringkas: kolom Perbaikan–Setting CR benar-benar dibuang (bukan disembunyikan); kolom TOTAL RUSAK, %, STOK SISTEM, STOK AKHIR, AFKIR PROSES, KIRIM PACKING, STOK BODY bergeser ke kiri persis seperti contoh (O, P, S, T, V–Y, AA, AB–AH).
+- Rumus STOK SISTEM = H + I − J − Total rusak untuk semua baris termasuk SNI (sebelumnya SNI tanpa pengurang total rusak). Mode mingguan: STOK SISTEM = H (H sudah stok sistem akhir periode).
+
+### Tahap 11z13
+- Rekapan Pemakaian mingguan: **STOK = stok awal periode** (stok sistem akhir hari sebelum tanggal pertama; sudah memuat adjust opname). Excel: STOK SISTEM = awal + pengambilan − bagus − afkir (rumus sama dengan bulanan), STOK AKHIR = hasil hitung aktual (opname) terbaru di dalam periode, kosong bila tidak ada.
+- Upload Rencana Produksi → SK Firstfiring: format "Draft Rencana Produksi dan Bagus QC SK First Firing" dibaca dari blok "RENCANA PRODUKSI QUALITY CONTROL FIRST FIRING" (AX..CL): FORMING 1–4 = pabrik 1, 5–8 = pabrik 2 (satu file → dua pabrik), bulan dari isi file, kolom PERIKSA (rencana) & BAGUS. Baris ringkasan RF di bawah TOTAL terakhir diabaikan.
+
+### Tahap 11z14
+- Upload Rencana Produksi → **SK Refiring**: baca Master QC-SK RF (.xls; hanya sheet "Input SK"). RF tidak punya rencana → dipakai aktual Bagus OP100 (Pekerjaan 100) per tanggal & type; pabrik dari kolom PB ('1' = P1, '.1.' = P2, '-' diabaikan); "(M)"/"(BC)" digabung ke type dasar; type CRJP & spare diabaikan. Kolom dicari lewat judul. Yang tersimpan hanya hasil ringkas per tanggal & type (bukan file mentah); upload ulang menggantikan data RF bulan itu (kedua pabrik). Dicocokkan dengan sheet "PCS BAGUS LABEL" contoh (total 3.439 pcs, mingguan sama).
+- Rekapan Pemakaian SK: Rencana = rencana Firstfiring + aktual bagus Refiring (mingguan maupun bulanan). Perlu `xlrd` (requirements.txt).

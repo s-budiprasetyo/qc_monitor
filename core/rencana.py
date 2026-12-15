@@ -127,6 +127,151 @@ def baca_file(f):
     return pabrik, out, []
 
 
+def baca_rf_master(f):
+    """Master QC-SK RF (.xls, bisa puluhan MB): hanya sheet 'Input SK' dibaca. RF tidak punya rencana -> dipakai AKTUAL: jumlah kolom Bagus
+    untuk Pekerjaan 100 (= Bagus OP100) per tanggal & type. Pabrik dari kolom PB: '1' = pabrik 1, '.1.' = pabrik 2 ('-' diabaikan).
+    Type '... (M)' / '... (BC)' digabung ke type dasar; type berakhiran CRJP & 'spare' diabaikan. Kolom dicari lewat judul (tata letak asli maupun yang
+    ada kolom penyesuaian tambahan sama-sama terbaca). -> (bulan|None, {pabrik: (total, harian)}, peringatan[]). Hanya hasil ringkas yang disimpan."""
+    import xlrd
+    isi = f.read() if hasattr(f, "read") else open(f, "rb").read()
+    wb = xlrd.open_workbook(file_contents=isi, on_demand=True)
+    nama = next((n for n in wb.sheet_names() if n.strip().lower() == "input sk"), None)
+    if nama is None:
+        raise ValueError("Sheet 'Input SK' tidak ditemukan.")
+    sh = wb.sheet_by_name(nama)
+    bulan, brs = None, None
+    for r in range(0, min(sh.nrows, 20)):
+        v = [str(x).strip() for x in sh.row_values(r)[:12]]
+        for x in v:
+            if x.lower().startswith("bulan") and not bulan:
+                bulan = bulan_dari_nama(x)
+        if "PB" in v and "Date" in v and "TYPE" in v:
+            brs = r
+            break
+    if brs is None:
+        raise ValueError("Baris judul (PB, Date, TYPE, Pekerjaan, Bagus) pada sheet Input SK tidak ditemukan.")
+    hdr = [str(x).strip() for x in sh.row_values(brs)]
+    try:
+        ix = {k: hdr.index(k) for k in ("PB", "Date", "TYPE", "Pekerjaan", "Bagus")}
+    except ValueError as e:
+        raise ValueError(f"Kolom judul tidak lengkap: {e}")
+    acc, abaikan = {}, 0
+    for r in range(brs + 1, sh.nrows):
+        v = sh.row_values(r)
+        pek, tg = v[ix["Pekerjaan"]], v[ix["Date"]]
+        if not isinstance(tg, (int, float)) or not isinstance(pek, (int, float)) or int(pek) != 100:
+            continue
+        pb = str(v[ix["PB"]]).strip()
+        pab = "1" if pb in ("1", "1.0") else ("2" if pb == ".1." else None)
+        t = re.sub(r"\s*\((M|BC)\)\s*$", "", str(v[ix["TYPE"]]).strip())
+        b = v[ix["Bagus"]]
+        if not isinstance(b, (int, float)) or not b:
+            continue
+        if pab is None or not t or t.lower() == "spare" or t.upper().endswith("CRJP"):
+            abaikan += int(b)
+            continue
+        k = kunci_type(t, "")
+        acc[(pab, k, int(tg))] = acc.get((pab, k, int(tg)), 0) + b
+    out = {}
+    for pab in ("1", "2"):
+        rows = [(k, d, round(v)) for (p_, k, d), v in acc.items() if p_ == pab]
+        h = pd.DataFrame(rows, columns=["type", "tgl", "jumlah"])
+        d = h.groupby("type", as_index=False)["jumlah"].sum().rename(columns={"jumlah": "periksa"})
+        d["bagus"] = d["periksa"]
+        out[pab] = (d, h)
+    warn = [f"{abaikan:,} pcs bagus diabaikan (pabrik '-' atau type CRJP/spare).".replace(",", ".")] if abaikan else []
+    return bulan, out, warn
+
+
+def baca_sk_ff(f):
+    """File 'Draft Rencana Produksi dan Bagus QC SK First Firing': blok 'RENCANA PRODUKSI QUALITY CONTROL FIRST FIRING' (kolom AX..CL pada contoh),
+    baris tanggal 1..31, kolom PERIKSA (rencana) & BAGUS. Satu file memuat FORMING 1-4 (pabrik 1) dan FORMING 5-8 (pabrik 2); tiap bagian ditutup baris 'TOTAL n'.
+    Baris setelah TOTAL terakhir (ringkasan RF) diabaikan. -> (bulan 'YYYY-MM'|None, {pabrik: (total, harian)}, peringatan[]); None bila format bukan ini."""
+    import openpyxl
+    wb = openpyxl.load_workbook(f, data_only=True)
+    ws = None
+    for w in wb.worksheets:
+        for r in w.iter_rows(min_row=1, max_row=8):
+            for c in r:
+                if isinstance(c.value, str) and "RENCANA PRODUKSI" in c.value.upper() and "QUALITY CONTROL" in c.value.upper():
+                    ws, col0, row0 = w, c.column, c.row
+                    break
+            if ws:
+                break
+        if ws:
+            break
+    if ws is None:
+        return None
+    bulan = None
+    for r in range(row0, row0 + 6):
+        if str(ws.cell(r, col0).value or "").strip().lower() == "bulan":
+            bulan = bulan_dari_nama(str(ws.cell(r, col0 + 1).value or ""))
+    brs = None
+    for r in range(row0 + 2, row0 + 12):
+        if sum(1 for c in range(col0 + 1, col0 + 60) if isinstance(ws.cell(r, c).value, (int, float)) and 1 <= ws.cell(r, c).value <= 31) >= 10:
+            brs = r
+            break
+    if brs is None:
+        raise ValueError("Baris tanggal (1-31) pada blok Quality Control tidak ditemukan.")
+    hari, mulai = {}, False
+    for c in range(col0 + 1, col0 + 60):  # deretan kolom tanggal yang bersambung (1..31)
+        v = ws.cell(brs, c).value
+        if isinstance(v, (int, float)) and 1 <= v <= 31:
+            hari[c], mulai = int(v), True
+        elif mulai:
+            break
+    cp = cb = None
+    for c in range(max(hari) + 1, max(hari) + 14):
+        v = str(ws.cell(brs, c).value or "").strip().upper()
+        if v == "PERIKSA":
+            cp = c
+        elif v == "BAGUS":
+            cb = c
+    if cp is None:
+        raise ValueError("Kolom PERIKSA tidak ditemukan di sebelah kanan kolom tanggal.")
+    tot, har, buf, warn = {"1": [], "2": []}, {"1": [], "2": []}, [], []
+    for r in range(brs + 1, ws.max_row + 1):
+        t = ws.cell(r, col0).value
+        u = str(t).strip().upper() if t is not None else ""
+        m = re.match(r"TOTAL\s+(\d)$", u)
+        if m:
+            pab = "1" if int(m.group(1)) <= 4 else "2"
+            for rr in buf:
+                k = kunci_type(str(ws.cell(rr, col0).value).strip(), "")
+                jml, bg = _angka(ws.cell(rr, cp).value), (_angka(ws.cell(rr, cb).value) if cb else 0.0)
+                tot[pab].append({"type": k, "periksa": jml, "bagus": bg})
+                for c, d in hari.items():
+                    v = _angka(ws.cell(rr, c).value)
+                    if v:
+                        har[pab].append({"type": k, "tgl": d, "jumlah": v})
+            buf = []
+            continue
+        if u.startswith("FORMING") or not u:
+            continue
+        if u.startswith("TOTAL PERIKSA") or u.startswith("GRAND"):
+            break
+        if not isinstance(t, str):
+            if _angka(ws.cell(r, cp).value):
+                warn.append(f"Baris {r}: ada rencana {int(_angka(ws.cell(r, cp).value))} pcs tanpa nama type, diabaikan.")
+            continue
+        buf.append(r)
+    out = {}
+    for pab in ("1", "2"):
+        if not tot[pab]:
+            continue
+        d = pd.DataFrame(tot[pab]).groupby("type", sort=False, as_index=False).sum()
+        d["periksa"] = d["periksa"].round().astype(int)
+        d["bagus"] = d["bagus"].round().astype(int)
+        h = pd.DataFrame(har[pab], columns=["type", "tgl", "jumlah"])
+        if len(h):
+            h = h.groupby(["type", "tgl"], as_index=False).sum()
+            h["jumlah"] = h["jumlah"].round().astype(int)
+        out[pab] = (d, h)
+    if not out:
+        raise ValueError("Tidak ada baris type pada blok rencana SK Firstfiring.")
+    return bulan, out, warn
+
+
 def baca_sk(f, nama=""):
     """Rencana produksi SK (Firstfiring / Refiring) — pembaca umum: cari blok berjudul 'RENCANA PRODUKSI', kolom tanggal 1..31 dan kolom total.
     -> (pabrik, (total, harian), peringatan[]). Pabrik dari tulisan 'PABRIK: n' / nama file; bila tidak ketemu '1' (bisa diganti di layar)."""
@@ -188,9 +333,9 @@ def baca_sk(f, nama=""):
     return (m.group(1) if m else "1"), (d, h), []
 
 
-def simpan(bulan, pabrik, hasil, nama_file):
+def simpan(bulan, pabrik, hasil, nama_file, lintas_pabrik=False):
     """hasil = {dept: (total, harian)} dari baca_file. Data lama (bulan, pabrik, dept) diganti."""
-    for dept in hasil:  # upload ulang file bernama sama = menggantikan, walau pabrik terbaca lain
+    for dept in ([] if lintas_pabrik else hasil):  # upload ulang file bernama sama = menggantikan, walau pabrik terbaca lain
         for tb in ("rencana_qc", "rencana_harian"):
             _hapus_file(tb, bulan, dept, nama_file, keep_pabrik=str(pabrik))
     for dept, (d, h) in hasil.items():
