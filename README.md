@@ -433,6 +433,12 @@ Jadwal Kerja (upload QC/SK + Setting Manual), Absensi, Lembur, tampilan admin ba
 ## Tahap 11z18 — Upload Excel BKB + distribusi di Rekapan Pemakaian
 - Input Label Bagus (halaman foreman): panel **UPLOAD EXCEL BKB**. Dibaca sheet "BKB QC" H2:AN53 dan "BKB SK" C2:AI53 (type × tanggal 1..31). Bulan terbaca dari nama file (bisa diubah), centang Minggu 1–5 (Sabtu–Jumat), pratinjau pcs per minggu, lalu TERAPKAN.
 - Pada minggu yang dicentang: input foreman (label_terima sumber Packing/kosong/Upload BKB) dihapus lalu diganti isi file per tanggal. Upload ulang tidak menggandakan. Minggu tidak dicentang, 'Gudang konsumen', dan distribusi QC↔SK tidak disentuh.
+- Label SNI tidak ikut ditimpa upload (bukan dari packing): tetap input manual foreman + distribusi.
 - Nama type dipetakan otomatis (BLUE→B, SWxxxJP→SWxxxIJP, S161→S161N); type lain yang tidak dikenal dilewati dan ditampilkan.
 - Rekapan Pemakaian kolom I (PENGAMBILAN BKB) = label_terima (upload / input foreman) + distribusi netto (diterima +, diberikan −) per departemen.
 - Kode: core/bkb.py.
+
+## Tahap 11z20 — Telusuri stok format Book1, Check Label Foreman, Pindahkan label di Check Label Meja
+- Telusuri stok: baris dikelompokkan per POSISI (Foreman dulu, lalu tiap meja), urut jam di dalam posisi. Kolom: TANGGAL, POSISI, STOK AWAL (baris pertama posisi, 0 tetap tampil), BALANCING (= SISA BAL. sebelumnya), IN, KELUAR, SAP, AFKIR, KOREKSI, SISA BAL., STOK SISTEM (hanya baris terakhir posisi hari itu), JAM, PIC, KETERANGAN. SUMMARY per tanggal: IN hanya dari Packing/gudang; KOREKSI = ADJUST + distribusi QC↔SK; balance dicek ✔/✘. Kode: `stok.telusur_kelompok`.
+- Check Label: pilihan Meja | Foreman QC | Foreman SK. Mode Foreman: pilih type (multi) -> stok awal, in Packing, dari/ke dept lain, ke meja, kembali dari meja, stok sistem + rincian transaksi. Kode: `stok.foreman_hari`, `_check_foreman`.
+- Check Label Meja: kolom PINDAHKAN + KE (meja mana pun atau kembali ke Foreman); satu tombol SIMPAN menyimpan koreksi jumlah + pemindahan (`stok.pindah_simpan`).

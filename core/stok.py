@@ -2574,3 +2574,74 @@ def excel_stok(total, per_meja, sampai, sebaran=None):
     buf = io.BytesIO()
     wb.save(buf)
     return buf.getvalue()
+
+
+# ---------------------------------------------------------------- Telusuri stok format "kelompok per posisi" (seperti Book1) + Check label Foreman
+def _kunci_lok(lk):
+    """Foreman dulu, lalu meja berurutan (pabrik, nomor)."""
+    if adalah_foreman(lk):
+        return (0, lk, 0)
+    p, m = lk.split("|", 1)
+    try:
+        return (1, p, int(m))
+    except ValueError:
+        return (1, p, 9999)
+
+
+def telusur_kelompok(rows):
+    """rows = hasil transaksi_baris. Per tanggal: baris dikelompokkan per POSISI (Foreman, lalu tiap meja); di dalam posisi urut jam.
+    Baris pertama posisi memuat STOK AWAL (0 tetap ditampilkan), baris berikutnya BALANCING (= sisa baris sebelumnya), STOK SISTEM hanya di baris TERAKHIR posisi.
+    Posisi tanpa transaksi pada hari itu tidak tampil. SUMMARY per tanggal: IN = hanya masuk dari Packing / gudang konsumen (kat TERIMA);
+    KOREKSI = koreksi/ADJUST + semua masuk-keluar lain yang tidak saling meniadakan (distribusi QC<->SK). Balance: awal + in - sap - afkir + koreksi = sistem.
+    Return list dict(jenis 'baris'|'summary', tgl, lk, pertama, terakhir, awal, bal, masuk, keluar, sap, afkir, koreksi, sisa, sistem, pic, ket, jam, perkiraan, minus, fm)."""
+    out = []
+    for tg in sorted({r["tgl"] for r in rows}):
+        g = [r for r in rows if r["tgl"] == tg]
+        per = defaultdict(list)
+        for r in g:
+            per[r["lk"]].append(r)
+        s_awal = s_in = s_sap = s_afk = s_kor = s_sis = 0
+        for lk in sorted(per, key=_kunci_lok):
+            rs = per[lk]
+            for i, r in enumerate(rs):
+                pertama, terakhir = i == 0, i == len(rs) - 1
+                out.append(dict(jenis="baris", tgl=tg, lk=lk, pertama=pertama, terakhir=terakhir, awal=r["awal"] if pertama else None, bal=None if pertama else r["awal"],
+                                masuk=r["masuk"], keluar=r["keluar"], sap=r["sap"], afkir=r["afkir"], koreksi=r["koreksi"], sisa=r["sisa"],
+                                sistem=r["sisa"] if terakhir else None, pic=r["pic"], ket=r["ket"], jam=r["jam"], perkiraan=r["perkiraan"],
+                                minus=r["sisa"] < 0, fm=adalah_foreman(lk)))
+            s_awal += rs[0]["awal"]
+            s_sis += rs[-1]["sisa"]
+            for r in rs:
+                if r["kat"] == "TERIMA":
+                    s_in += r["masuk"] - r["keluar"]
+                else:
+                    s_kor += r["masuk"] - r["keluar"]
+                s_sap += r["sap"]
+                s_afk += r["afkir"]
+                s_kor += r["koreksi"]
+        out.append(dict(jenis="summary", tgl=tg, lk="SUMMARY", awal=s_awal, bal=None, masuk=s_in, keluar=None, sap=s_sap, afkir=s_afk, koreksi=s_kor, sisa=None, sistem=s_sis,
+                        pic="", ket=f"{s_awal} + {s_in} − {s_sap} − {s_afk}" + (f" {'+' if s_kor >= 0 else '−'} {abs(s_kor)}" if s_kor else "") + f" = {s_sis}" + (" ✔" if s_awal + s_in - s_sap - s_afk + s_kor == s_sis else " ✘"),
+                        jam="", perkiraan=False, minus=False, fm=False))
+    return out
+
+
+def foreman_hari(lb, tgl, dept):
+    """Ringkasan Foreman (QC | SK) satu type pada satu tanggal: stok awal, in dari Packing/gudang, diterima/diberikan ke dept lain, kembali dari meja, keluar ke meja, koreksi, stok sistem + rincian transaksi."""
+    fm = foreman_dept(dept)
+    rows, base, bal = transaksi_baris(lb, tgl, tgl, lambda lk: lk == fm)
+    o = dict(awal=int(base.get(fm, 0)), packing=0, distr_in=0, distr_out=0, kembali=0, keluar=0, koreksi=0, rows=rows)
+    for r in rows:
+        k = r["kat"]
+        if k == "TERIMA":
+            o["packing"] += r["masuk"] - r["keluar"]
+        elif k == "DISTR_MASUK":
+            o["distr_in"] += r["masuk"]
+        elif k == "DISTR_KELUAR":
+            o["distr_out"] += r["keluar"]
+        elif r["grup"] == "KOREKSI":
+            o["koreksi"] += r["koreksi"]
+        elif r["masuk"] or r["keluar"]:
+            o["kembali"] += r["masuk"]
+            o["keluar"] += r["keluar"]
+    o["sistem"] = int(bal.get(fm, o["awal"]))
+    return o

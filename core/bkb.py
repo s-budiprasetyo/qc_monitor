@@ -1,13 +1,13 @@
 """Upload Excel BKB (pengeluaran label dari Packing ke QC / SK).
 Sheet "BKB QC": matriks H2:AN53 (nama type di kolom H, tanggal 1..31 di I..AM). Sheet "BKB SK": C2:AI53 (type di C, tanggal D..AH).
 Hasil upload MENIMPA input foreman (label_terima sumber Packing / kosong / Upload BKB) pada tanggal-tanggal minggu yang dicentang.
-Distribusi QC<->SK (label_distribusi) dan 'Gudang konsumen' tidak pernah disentuh."""
+Distribusi QC<->SK (label_distribusi), label SNI dan 'Gudang konsumen' tidak pernah disentuh."""
 import re
 from datetime import datetime
 
 import pandas as pd
 
-from core import data, stok
+from core import data, label, stok
 from core.rekap_pakai import minggu_hari
 
 SUMBER = "Upload BKB"
@@ -29,6 +29,8 @@ def bulan_dari_nama(nama):
 def petakan(nama, ada):
     """Nama type di file -> nama type di aplikasi (None bila tidak dikenal)."""
     n = str(nama).strip()
+    if label.adalah_sni(n):
+        return None
     if n in ada:
         return n
     cand = [{"BLUE": "B"}.get(n.upper(), ""), re.sub(r"^(SW\d+)JP$", r"\1IJP", n), n + "N", n.replace(" ", "")]
@@ -105,6 +107,7 @@ def terapkan(bulan, minggu, hasil, oleh, dept_boleh=("QC", "SK")):
         l2["dept"] = l2["dept"].replace("", "QC") if "dept" in l2.columns else "QC"
         sm = l2["sumber"].astype(str) if "sumber" in l2.columns else pd.Series([""] * len(l2), index=l2.index)
         m = l2["tgl"].astype(str).isin(tgls) & l2["dept"].isin(dept_boleh) & sm.isin(["", "Packing", SUMBER, "nan"])
+        m &= ~l2["label"].map(label.adalah_sni)  # label SNI bukan dari packing: tidak ikut ditimpa file
         hapus = l2[m][["tgl", "waktu", "label"]]
         n_hapus = len(hapus)
     waktu0 = datetime.now(data.WIB).strftime("%H:%M:%S")

@@ -548,7 +548,7 @@ def _tabel_terima(pref, tgl, dept):
 def _upload_bkb(oleh):
     """Upload Excel BKB: menimpa input foreman pada minggu yang dicentang; distribusi QC<->SK tidak disentuh."""
     with st.expander("⬆ UPLOAD EXCEL BKB (dari Packing)", expanded=False):
-        st.caption("Dibaca: sheet BKB QC (H2:AN53) dan BKB SK (C2:AI53). Input foreman pada minggu yang DICENTANG diganti isi file; minggu yang tidak dicentang dan semua distribusi QC↔SK tidak berubah.")
+        st.caption("Dibaca: sheet BKB QC (H2:AN53) dan BKB SK (C2:AI53). Input foreman pada minggu yang DICENTANG diganti isi file; minggu yang tidak dicentang, label SNI (input manual foreman), dan semua distribusi QC↔SK tidak berubah.")
         f = st.file_uploader("File BKB (.xlsx)", type=["xlsx"], key="bkb_file")
         if f is None:
             return
@@ -583,6 +583,7 @@ def _upload_bkb(oleh):
         if len(lama):
             lama = lama[lama["tgl"].map(lambda x: int(str(x)[8:10])).isin(hari) & lama["dept"].isin(dept)]
             lama = lama[~lama["sumber"].astype(str).eq("Gudang konsumen")] if "sumber" in lama.columns else lama
+            lama = lama[~lama["label"].map(label.adalah_sni)]
         st.markdown(f"Akan DIGANTI: **{len(lama)}** input lama pada minggu {', '.join(map(str, pilih))} → diganti **{sum(rs[n].get(d, 0) for n in pilih for d in dept):,}** pcs dari file ({', '.join(dept)}).".replace(",", "."))
         ai = stok.adjust_terakhir(dept[0] if len(dept) == 1 else None)
         if ai and f"{bulan}-{hari[0]:02d}" <= ai["tgl"]:
@@ -1249,9 +1250,19 @@ CSS_CEK = """<style>
 </style>"""
 
 
-def _baris_cek(pref, cur, awal):
-    """SATU tabel: TYPE | STOK AWAL | DIINPUT KARYAWAN (bisa diubah foreman) | TOTAL HARI ITU.
-    Selalu ada satu baris kosong di bawah untuk menambah type. Return ({type: jumlah diinput}, ditekan_simpan)."""
+def _opsi_tujuan(asal):
+    """Daftar tujuan pindah: kembali ke Foreman, atau meja mana pun (kecuali meja asal). {teks: FOREMAN | (pabrik, meja)}."""
+    o = {"↩ Kembali ke Foreman": stok.FOREMAN}
+    for pb in label.PABRIK:
+        for m in label.meja_daftar(pb):
+            if (pb, str(m)) != (asal[0], str(asal[1])):
+                o[f"{pb} · Meja {m}"] = (pb, str(m))
+    return o
+
+
+def _baris_cek(pref, cur, awal, asal=None):
+    """SATU tabel: TYPE | STOK AWAL | DIINPUT KARYAWAN (bisa diubah foreman) | TOTAL HARI ITU | PINDAHKAN | KE.
+    Selalu ada satu baris kosong di bawah untuk menambah type. Return ({type: jumlah diinput}, [(type, jumlah, tujuan)], ditekan_simpan)."""
     ke = f"{pref}_ent"
     info = {r.label: r for r in cur.itertuples()}
     if ke not in st.session_state:
@@ -1267,11 +1278,12 @@ def _baris_cek(pref, cur, awal):
     sudah = {x[1] for x in ent}
     opsi = [(t, k) for t, k in _semua_type_pilihan() if t not in sudah]
     kat_dari = dict(opsi)
-    W = [1.5, 0.8, 1.2, 0.9]
-    hasil, pencet = {}, False
+    W = [1.4, 0.7, 1.1, 0.8, 1.0, 1.9]
+    hasil, pencet, pindah = {}, False, []
+    tuj = _opsi_tujuan(asal) if asal else {}
     with st.container(key="ck_tbl"):
         h = st.columns(W)
-        for c, tx, al in zip(h, ("TYPE", "STOK AWAL", "DIINPUT KARYAWAN", "TOTAL"), ("left", "right", "left", "right")):
+        for c, tx, al in zip(h, ("TYPE", "STOK AWAL", "DIINPUT KARYAWAN", "TOTAL", "PINDAHKAN", "KE"), ("left", "right", "left", "right", "left", "left")):
             c.markdown(f"<div class='ck-th' style='text-align:{al}'>{tx}</div>", unsafe_allow_html=True)
         for idb, t in ent:
             r = st.columns(W, vertical_alignment="center")
@@ -1291,6 +1303,11 @@ def _baris_cek(pref, cur, awal):
             v = int(v or 0)
             hasil[t] = v
             r[3].markdown(f"<div class='ck-sb tot'>{aw + v:,}</div>".replace(",", "."), unsafe_allow_html=True)
+            if asal:
+                pj = r[4].number_input(f"Pindahkan {t} {idb}", min_value=0, max_value=9999999, step=1, value=None, placeholder="0", key=f"{pref}_pj_{idb}", label_visibility="collapsed")
+                ke_ = r[5].selectbox(f"Ke {t} {idb}", list(tuj), index=None, placeholder="Pilih tujuan…", key=f"{pref}_ke_{idb}", label_visibility="collapsed")
+                if pj:
+                    pindah.append((t, int(pj), tuj.get(ke_) if ke_ else None))
         # baris kosong: klik untuk menambah type (SNI boleh berdiri sendiri, tanpa type induknya)
         pilih = label_ui.pilih_type(f"{pref}_ad", opsi, tombol="＋ Tambah type")
         if pilih:
@@ -1302,7 +1319,39 @@ def _baris_cek(pref, cur, awal):
                "TOTAL = stok awal + yang diinput hari itu.")
     if st.button("SIMPAN", type="primary", width="stretch", key=f"{pref}_simpan"):
         pencet = True
-    return hasil, pencet
+    return hasil, pindah, pencet
+
+
+def _check_foreman(dept, tgl):
+    """Check label stok Foreman QC / SK: pilih type (bukan meja); per type: stok awal, in Packing, distribusi, keluar ke meja, kembali dari meja, stok sistem."""
+    semua = stok.semua_label()
+    pil = st.multiselect("Type yang ditampilkan", semua, key=f"ck_fm_{dept}", placeholder="Pilih satu atau beberapa type…")
+    if not pil:
+        st.caption(f"Pilih type untuk melihat stok Foreman {dept} pada tanggal ini.")
+        return
+    data_ = {lb: stok.foreman_hari(lb, tgl, dept) for lb in pil}
+    W = [1.3, 0.9, 1.0, 1.0, 1.0, 1.0, 1.0, 1.1]
+    with st.container(key="ck_tbl"):
+        h = st.columns(W)
+        for c, tx, al in zip(h, ("TYPE", "STOK AWAL", "IN PACKING", "DARI " + ("SK" if dept == "QC" else "QC"), "KE MEJA", "KEMBALI DARI MEJA", "KE " + ("SK" if dept == "QC" else "QC"), "STOK SISTEM"),
+                             ("left",) + ("right",) * 7):
+            c.markdown(f"<div class='ck-th' style='text-align:{al}'>{tx}</div>", unsafe_allow_html=True)
+        for lb in pil:
+            o = data_[lb]
+            r = st.columns(W, vertical_alignment="center")
+            r[0].markdown(f"<div class='ck-ty'><b>{html.escape(lb)}</b></div>", unsafe_allow_html=True)
+            for c, v in zip(r[1:], (o["awal"], o["packing"], o["distr_in"], o["keluar"], o["kembali"], o["distr_out"], o["sistem"])):
+                c.markdown(f"<div class='ck-sb{' tot' if c is r[7] else ''}' style='{'color:#b00020' if v < 0 else ''}'>{_ang(v)}</div>", unsafe_allow_html=True)
+    st.caption("STOK SISTEM = stok awal + in Packing + dari dept lain + kembali dari meja − ke meja − ke dept lain ± koreksi. Klik rincian di bawah untuk melihat siapa mengambil ke meja mana dan jam berapa.")
+    for lb in pil:
+        o = data_[lb]
+        with st.expander(f"Rincian {lb} ({len(o['rows'])} transaksi)"):
+            if not o["rows"]:
+                st.caption("Tidak ada transaksi Foreman untuk type ini pada tanggal itu.")
+            for x in o["rows"]:
+                n = x["masuk"] - x["keluar"] + x["koreksi"]
+                st.markdown(f"`{x['jam']}` &nbsp; **{'+' if n >= 0 else '−'}{_ang(abs(n))}** &nbsp; {html.escape(str(x['pic'] or '–'))} · {html.escape(x['ket'])}", unsafe_allow_html=True)
+            st.caption("Transaksi yang salah dihapus lewat tab Hapus tindakan.")
 
 
 @st.dialog("CHECK LABEL", width="large", on_dismiss="rerun")
@@ -1314,7 +1363,12 @@ def dlg_check_label():
         st.toast(st.session_state.pop("ck_toast"), icon="✅")
     oleh = akses.pelaku()
     st.caption("Label yang dikeluarkan foreman ke karyawan per meja. Bila karyawan sudah menginput label diterima, riwayatnya muncul di tabel dan bisa dikoreksi di sini.")
+    opsi_m = ["Meja"] + [f"Foreman {d}" for d in akses.dept_boleh()]
+    mode = st.segmented_control("Cek", opsi_m, default="Meja", key="ck_mode", label_visibility="collapsed") or "Meja"
     tgl = _tgl_iso(st.date_input("Tanggal", value=label.hari_ini(), max_value=label.hari_ini(), format="DD/MM/YYYY", key="ck_tgl"))
+    if mode != "Meja":
+        _check_foreman(mode.split()[-1], tgl)
+        return
     pabrik, meja = label_ui.pilih_meja("ck", "", wajib=True, bawaan=(None, None))
     if not (pabrik and meja):
         st.caption("Pilih pabrik dan nomor meja dulu.")
@@ -1333,17 +1387,33 @@ def dlg_check_label():
                     "Bila ada yang salah, ubah jumlahnya di tabel lalu SIMPAN.</div>", unsafe_allow_html=True)
     else:
         st.markdown("<div class='ck-in'>Belum ada label diterima di meja ini pada tanggal ini.</div>", unsafe_allow_html=True)
-    hasil, pencet = _baris_cek("ckf", cur, awal)
+    hasil, pindah, pencet = _baris_cek("ckf", cur, awal, (pabrik, str(meja)))
+    st.caption("Kolom PINDAHKAN + KE: pindahkan label dari meja ini ke meja lain atau kembali ke Foreman. Satu tombol SIMPAN menyimpan koreksi jumlah dan pemindahannya.")
     if pencet:
+        if any(ke is None for _lb, _n, ke in pindah):
+            st.error("Pilih tujuan (meja atau Foreman) untuk setiap type yang dipindahkan.")
+            return
         n, galat = stok.meja_cek_simpan(tgl, pabrik, meja, hasil, oleh)
         if galat:
             st.error(galat)
-        elif n == 0:
+            return
+        gal2, np_ = None, 0
+        per_tuj = {}
+        for lb_, n_, ke in pindah:
+            per_tuj.setdefault(ke if ke == stok.FOREMAN else tuple(ke), []).append((lb_, n_))
+        for ke, bar in per_tuj.items():
+            gal2 = stok.pindah_simpan(tgl, pabrik, str(meja), ke, bar, oleh)
+            if gal2:
+                break
+            np_ += len(bar)
+        if gal2:
+            st.error(gal2 + (" (koreksi jumlah sudah tersimpan)" if n else ""))
+        elif n == 0 and np_ == 0:
             st.info("Tidak ada perubahan jumlah.")
         else:
             label_ui._reset("ckf")
             st.session_state.pop("ck_ctx", None)
-            st.session_state["ck_toast"] = f"Tersimpan: {n} type diperbarui."
+            st.session_state["ck_toast"] = (f"Tersimpan: {n} type diperbarui" if n else "Tersimpan") + (f", {np_} type dipindahkan." if np_ else ".")
             st.rerun(scope="fragment")
 
 
@@ -2022,24 +2092,22 @@ def _telusuri(oleh):
 
     def _n0(v):
         return f"{int(v):,}".replace(",", ".")
-    baris, gaya = [], []
-    kol = ["TANGGAL", "JAM", "POSISI", "STOK AWAL", "IN", "KELUAR", "SAP", "AFKIR", "KOREKSI", "SISA POSISI", "SISA TOTAL", "PIC", "KETERANGAN"]
-    for i, r in enumerate(trx):
-        ket = r["ket"] + (" · jam perkiraan" if r["perkiraan"] else "")
-        baris.append({"TANGGAL": f"{r['tgl'][8:10]}/{r['tgl'][5:7]}", "JAM": ("~" if r["perkiraan"] else "") + r["jam"], "POSISI": stok.lok_nama(r["lk"]), "STOK AWAL": _n0(r["awal"]),
-                      "IN": _n(r["masuk"]), "KELUAR": _n(r["keluar"]), "SAP": _n(r["sap"]), "AFKIR": _n(r["afkir"]), "KOREKSI": (f"{r['koreksi']:+d}" if r["koreksi"] else ""),
-                      "SISA POSISI": _n0(r["sisa"]), "SISA TOTAL": _n0(r["tot"]), "PIC": r["pic"] or "–", "KETERANGAN": ket})
-        gaya.append("mn" if r["sisa"] < 0 and not stok.adalah_foreman(r["lk"]) else ("fm" if r["sisa"] < 0 else ""))
-        if i + 1 == len(trx) or trx[i + 1]["tgl"] != r["tgl"]:
-            g = [x for x in trx if x["tgl"] == r["tgl"]]
-            baris.append({"TANGGAL": f"{r['tgl'][8:10]}/{r['tgl'][5:7]}", "JAM": "RINGKAS", "POSISI": "TOTAL HARI INI", "STOK AWAL": "", "IN": _n(sum(x["masuk"] for x in g)),
-                          "KELUAR": _n(sum(x["keluar"] for x in g)), "SAP": _n(sum(x["sap"] for x in g)), "AFKIR": _n(sum(x["afkir"] for x in g)),
-                          "KOREKSI": (f"{sum(x['koreksi'] for x in g):+d}" if sum(x["koreksi"] for x in g) else ""), "SISA POSISI": "", "SISA TOTAL": _n0(g[-1]["tot"]), "PIC": "",
-                          "KETERANGAN": "total sisa semua posisi (Foreman + meja) akhir hari"})
-            gaya.append("sm")
-    if not baris:
+    grup = stok.telusur_kelompok(trx)
+    if not grup:
         st.caption("Tidak ada transaksi untuk type ini pada rentang itu.")
         return
+    baris, gaya = [], []
+    kol = ["TANGGAL", "POSISI", "STOK AWAL", "BALANCING", "IN", "KELUAR", "SAP", "AFKIR", "KOREKSI", "SISA BAL.", "STOK SISTEM", "JAM", "PIC", "KETERANGAN"]
+    for g in grup:
+        sm = g["jenis"] == "summary"
+        baris.append({"TANGGAL": f"{g['tgl'][8:10]}/{g['tgl'][5:7]}", "POSISI": "SUMMARY" if sm else stok.lok_nama(g["lk"]),
+                      "STOK AWAL": "" if g["awal"] is None else _n0(g["awal"]), "BALANCING": "" if g["bal"] is None else _n0(g["bal"]),
+                      "IN": _n(g["masuk"]), "KELUAR": _n(g["keluar"]), "SAP": _n(g["sap"]), "AFKIR": _n(g["afkir"]),
+                      "KOREKSI": (f"{g['koreksi']:+d}" if g["koreksi"] else ""), "SISA BAL.": "" if g["sisa"] is None else _n0(g["sisa"]),
+                      "STOK SISTEM": "" if g["sistem"] is None else _n0(g["sistem"]),
+                      "JAM": "" if sm else ("~" if g["perkiraan"] else "") + g["jam"], "PIC": g["pic"] or ("" if sm else "–"), "KETERANGAN": g["ket"]})
+        gaya.append("sm" if sm else ("mn" if g["minus"] and not g["fm"] else ("fm" if g["minus"] else ("fb" if g["fm"] else ""))))
+
     df = pd.DataFrame(baris, columns=kol)
 
     def _gaya(x):
@@ -2049,20 +2117,23 @@ def _telusuri(oleh):
                 g.iloc[i, :] = "background-color:#ffe3e3;color:#b00020"
             elif kls == "fm":
                 g.iloc[i, :] = "background-color:#fff3e0"
+            elif kls == "fb":
+                g.iloc[i, :] = "background-color:#f4f8ff"
             elif kls == "sm":
-                g.iloc[i, :] = "background-color:#fff7d6;font-weight:800"
-        g["SISA TOTAL"] = g["SISA TOTAL"] + ";font-weight:800"
+                g.iloc[i, :] = "background-color:#fff3c4;font-weight:800"
+        g["STOK SISTEM"] = g["STOK SISTEM"] + ";font-weight:800"
         g["POSISI"] = g["POSISI"] + ";font-weight:700;color:#0b3d91"
         return g
-    LB = {"STOK AWAL": 95, "IN": 70, "KELUAR": 80, "SAP": 70, "AFKIR": 70, "KOREKSI": 90, "SISA POSISI": 105, "SISA TOTAL": 105}
+    LB = {"STOK AWAL": 95, "BALANCING": 95, "IN": 70, "KELUAR": 80, "SAP": 70, "AFKIR": 70, "KOREKSI": 85, "SISA BAL.": 90, "STOK SISTEM": 105}
     ang = {c_: st.column_config.TextColumn(c_, alignment="right", width=w_) for c_, w_ in LB.items()}
     st.dataframe(df.style.apply(_gaya, axis=None), hide_index=True, width="stretch", height=min(60 + 36 * len(df), 620),
-                 column_config={"TANGGAL": st.column_config.TextColumn("TANGGAL", pinned=True, width=75), "JAM": st.column_config.TextColumn("JAM", width=75),
-                                "POSISI": st.column_config.TextColumn("POSISI", width=150), "PIC": st.column_config.TextColumn("PIC", width=160),
+                 column_config={"TANGGAL": st.column_config.TextColumn("TANGGAL", pinned=True, width=75), "POSISI": st.column_config.TextColumn("POSISI", width=150),
+                                "JAM": st.column_config.TextColumn("JAM", width=70), "PIC": st.column_config.TextColumn("PIC", width=160),
                                 "KETERANGAN": st.column_config.TextColumn("KETERANGAN", width=380), **ang})
-    st.caption("Satu baris = satu transaksi, urut JAM. Tiap baris menunjukkan posisinya sendiri: STOK AWAL + IN − KELUAR − SAP − AFKIR ± KOREKSI = SISA POSISI. "
-               "Pemakaian SAP / afkir operator digabung di barisnya pada meja itu. SISA TOTAL = Foreman + semua meja sesudah baris itu. PIC = yang memindah / menerima / memakai. "
-               "Merah = sisa meja minus; oranye = sisa Foreman minus. ~ = jam perkiraan (SAP tidak punya jam).")
+    st.caption("Baris dikelompokkan per POSISI (Foreman dulu, lalu tiap meja), urut jam di dalam posisi. STOK AWAL = stok posisi itu di awal hari (0 tetap tampil); "
+               "BALANCING = SISA BAL. baris sebelumnya; SISA BAL. = BALANCING (atau STOK AWAL) + IN − KELUAR − SAP − AFKIR ± KOREKSI; STOK SISTEM = stok posisi setelah transaksi terakhir hari itu. "
+               "SUMMARY per tanggal: IN hanya dari Packing / gudang konsumen; KOREKSI = ADJUST opname + distribusi QC↔SK, sehingga STOK AWAL + IN − SAP − AFKIR ± KOREKSI = STOK SISTEM. "
+               "Posisi tanpa transaksi pada hari itu tidak ditampilkan. Merah = sisa meja minus; oranye = sisa Foreman minus. ~ = jam perkiraan (SAP tidak punya jam).")
 
 
 def _tambah_stok_masuk(oleh, wil, lb0):
