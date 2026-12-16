@@ -442,3 +442,9 @@ Jadwal Kerja (upload QC/SK + Setting Manual), Absensi, Lembur, tampilan admin ba
 - Telusuri stok: baris dikelompokkan per POSISI (Foreman dulu, lalu tiap meja), urut jam di dalam posisi. Kolom: TANGGAL, POSISI, STOK AWAL (baris pertama posisi, 0 tetap tampil), BALANCING (= SISA BAL. sebelumnya), IN, KELUAR, SAP, AFKIR, KOREKSI, SISA BAL., STOK SISTEM (hanya baris terakhir posisi hari itu), JAM, PIC, KETERANGAN. SUMMARY per tanggal: IN hanya dari Packing/gudang; KOREKSI = ADJUST + distribusi QC↔SK; balance dicek ✔/✘. Kode: `stok.telusur_kelompok`.
 - Check Label: pilihan Meja | Foreman QC | Foreman SK. Mode Foreman: pilih type (multi) -> stok awal, in Packing, dari/ke dept lain, ke meja, kembali dari meja, stok sistem + rincian transaksi. Kode: `stok.foreman_hari`, `_check_foreman`.
 - Check Label Meja: kolom PINDAHKAN + KE (meja mana pun atau kembali ke Foreman); satu tombol SIMPAN menyimpan koreksi jumlah + pemindahan (`stok.pindah_simpan`).
+
+## Tahap 11z21 — Unduh data stok untuk pelacakan
+- Telusuri stok: tombol "⬇ Unduh data stok (Excel)" -> semua tabel stok mentah (label_hitung, label_terima, label_distribusi, label_pindah, label_meja, ..., label_riwayat) sejak tanggal mulai + sheet LEDGER type yang dipilih (`stok.ekspor_xlsx`).
+
+## Tahap 11z22 — Unduh REKAP HITUNG LABEL di menu Stok Opname Label
+- Dialog STOK OPNAME LABEL: tombol "Siapkan REKAP HITUNG LABEL (tanggal) (Excel)" lalu "⬇ UNDUH" (sheet REKAP HITUNG LABEL QC / SK / INPUT, format file November). Jumlah = hitungan TERAKHIR (hasil revisi); angka lama tidak ikut. Download di menu Selisih memakai kunci cache yang ikut versi data (tidak menyajikan file lama setelah revisi).

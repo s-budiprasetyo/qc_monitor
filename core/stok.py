@@ -2645,3 +2645,24 @@ def foreman_hari(lb, tgl, dept):
             o["keluar"] += r["keluar"]
     o["sistem"] = int(bal.get(fm, o["awal"]))
     return o
+
+
+def ekspor_xlsx(lb=None):
+    """Excel untuk penelusuran: semua tabel stok mentah (hasil hitung/opname, diterima, distribusi, pindah, ke meja, riwayat, ...) sejak MULAI, plus
+    sheet LEDGER (transaksi_baris per posisi) untuk type lb bila diberikan. Dipakai untuk melacak selisih stok."""
+    import io
+    out = io.BytesIO()
+    tabel = ["label_hitung", "label_terima", "label_distribusi", "label_pindah", "label_meja", "label_pindahmeja", "label_pakaimeja", "label_bagimeja", "label_kosong", "label_riwayat"]
+    with pd.ExcelWriter(out, engine="openpyxl") as w:
+        for n in tabel:
+            try:
+                d = data.baca(n)
+            except Exception as e:  # tabel belum ada
+                d = pd.DataFrame({"galat": [str(e)]})
+            if "tgl" in d.columns and len(d):
+                d = d[d["tgl"].astype(str) >= MULAI]
+            d.to_excel(w, sheet_name=n[:31], index=False)
+        if lb:
+            rows, base, bal = transaksi_baris(lb, MULAI, hari_ini())
+            pd.DataFrame([{k: v for k, v in r.items() if k != "perkiraan"} for r in rows]).to_excel(w, sheet_name=f"LEDGER {lb}"[:31], index=False)
+    return out.getvalue()

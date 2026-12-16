@@ -1015,6 +1015,30 @@ def dlg_opname():
     tgl = _tgl_iso(st.date_input("Tanggal opname (stok akhir hari)", value=label.hari_ini(), max_value=label.hari_ini(), format="DD/MM/YYYY", key="op_tgl"))
     _opname_form(tgl, akses.pelaku(), dept)
     st.caption("Hasil hitung baru dipakai sistem setelah tombol ADJUST di menu SELISIH STOK OPNAME.")
+    _unduh_rekap_opname(tgl)
+
+
+def _unduh_rekap_opname(tgl):
+    """Excel REKAP HITUNG LABEL (QC TK + SK + INPUT) untuk opname tanggal tgl. Selalu memakai hitungan TERAKHIR (jumlah hasil revisi), tidak ada angka lama."""
+    from core import rekap
+    st.divider()
+    ada = [lk for lk in stok.opname_status(tgl)]
+    if not ada:
+        st.caption(f"Rekap hitung label (Excel) tersedia setelah ada hitungan pada {label_ui.tgl_id(tgl)}.")
+        return
+    kunci = (tgl, data.versi(), len(ada))
+    if st.session_state.get("rk_xl", (None,))[0] != kunci:
+        st.session_state.pop("rk_xl", None)
+    if "rk_xl" not in st.session_state:
+        if st.button(f"Siapkan REKAP HITUNG LABEL {label_ui.tgl_id(tgl)} (Excel)", width="stretch", key="rk_siap"):
+            with st.spinner("Menyusun rekap…"):
+                st.session_state["rk_xl"] = (kunci, rekap.bytes_rekap(tgl))
+            st.rerun(scope="fragment")
+        st.caption(f"Isi: hitungan aktual {len(ada)} lokasi pada tanggal itu (jumlah hasil revisi), format REKAP HITUNG LABEL QC TK / QC SK / INPUT.")
+    else:
+        st.download_button("⬇ UNDUH REKAP HITUNG LABEL (Excel)", st.session_state["rk_xl"][1], file_name=f"REKAP_HITUNG_LABEL_{tgl}.xlsx", width="stretch", type="primary",
+                           mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", key="rk_unduh")
+        st.caption("Angka mengikuti hitungan terakhir (revisi sudah dipakai). Setelah merevisi, siapkan ulang file ini.")
 
 
 def _selisih_angka(d):
@@ -1040,7 +1064,7 @@ def _excel_selisih(tgl, status):
 
 
 @st.cache_data(ttl=30, show_spinner=False)
-def _excel_selisih_c(tgl, lokasi):
+def _excel_selisih_c(tgl, lokasi, versi=0):
     return _excel_selisih(tgl, list(lokasi))
 
 
@@ -1149,7 +1173,7 @@ def dlg_selisih():
     elif lihat != "Total per type" and status:
         st.caption("Pilih lokasi yang ingin dilihat.")
     if status:
-        st.download_button("⬇ UNDUH EXCEL (selisih + rekap hitung label)", _excel_selisih_c(tgl, tuple(status)), file_name=f"selisih_opname_{dept_pil}_{tgl}.xlsx", width="stretch", key="sl_xls")
+        st.download_button("⬇ UNDUH EXCEL (selisih + rekap hitung label)", _excel_selisih_c(tgl, tuple(status), data.versi()), file_name=f"selisih_opname_{dept_pil}_{tgl}.xlsx", width="stretch", key="sl_xls")
         from core import rekap, rencana
         bp = rekap.bulan_rencana(tgl)
         st.caption(f"Excel berisi sheet Selisih opname + REKAP HITUNG LABEL QC / SK + INPUT. Rencana produksi: {rencana.nama_bulan(bp)}"
@@ -2049,6 +2073,13 @@ def _telusuri(oleh):
     lb = c[1].selectbox("Type", semua, key="ts_label", placeholder="Pilih type…")
     st.session_state.setdefault("ts_sejak", date.fromisoformat(stok.MULAI))
     sejak = c[2].date_input("Sejak", key="ts_sejak", format="DD/MM/YYYY")
+    with st.popover("⬇ Unduh data stok (Excel)"):
+        st.caption("Semua tabel stok mentah (hasil hitung/opname, diterima, distribusi, pindah, riwayat) sejak tanggal mulai stok + sheet LEDGER type yang dipilih. Untuk melacak selisih stok.")
+        if st.button("Siapkan file", key="ts_xl_siap"):
+            st.session_state["ts_xl"] = (lb, stok.ekspor_xlsx(lb))
+        if st.session_state.get("ts_xl"):
+            st.download_button(f"Unduh ({st.session_state['ts_xl'][0]})", st.session_state["ts_xl"][1], f"data_stok_{label.hari_ini()}.xlsx",
+                               "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", key="ts_xl_unduh")
     if st.button("+ Tambah stok masuk", type="primary", key="ts_tambah_btn"):
         st.session_state["ts_tambah"] = not st.session_state.get("ts_tambah")
     if st.session_state.get("ts_tambah"):
