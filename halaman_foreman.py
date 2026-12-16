@@ -1707,6 +1707,15 @@ def _tab_koreksi_opname(oleh):
         return
     baris = stok.opname_baris(tgl, lk)
     st.caption(f"{stok.lok_nama(lk)} · {'sudah di-ADJUST' if status.get(lk) else 'belum di-ADJUST'}. Ubah angka aktual yang salah, lalu simpan.")
+    sbg = stok.opname_sebagian(tgl, lk)
+    if sbg:
+        st.warning(f"Lokasi ini sudah pernah di-ADJUST, tetapi hitungan type berikut belum ikut di-ADJUST (belum dipakai stok): {', '.join(sbg)}.")
+        if st.button("ADJUST ULANG LOKASI INI (pakai hitungan terakhir)", key=f"po_adj_{tgl}_{lk}", type="primary"):
+            sbl0 = stok._ringkas_saldo()
+            stok.opname_adjust(tgl, oleh, [lk])
+            st.session_state["po_dampak"] = stok.selisih_saldo(sbl0, stok._ringkas_saldo())
+            st.session_state["pf_toast"] = "Lokasi di-ADJUST ulang."
+            st.rerun(scope="fragment")
     W = [1.5, 1, 1.2]
     ubah = {}
     with st.container(key="tb_tbl"):

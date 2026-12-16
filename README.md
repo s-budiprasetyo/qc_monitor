@@ -448,3 +448,8 @@ Jadwal Kerja (upload QC/SK + Setting Manual), Absensi, Lembur, tampilan admin ba
 
 ## Tahap 11z22 — Unduh REKAP HITUNG LABEL di menu Stok Opname Label
 - Dialog STOK OPNAME LABEL: tombol "Siapkan REKAP HITUNG LABEL (tanggal) (Excel)" lalu "⬇ UNDUH" (sheet REKAP HITUNG LABEL QC / SK / INPUT, format file November). Jumlah = hitungan TERAKHIR (hasil revisi); angka lama tidak ikut. Download di menu Selisih memakai kunci cache yang ikut versi data (tidak menyajikan file lama setelah revisi).
+
+## Tahap 11z23 — Hitungan opname yang tertinggal "belum ADJUST"
+- Penyebab kasus L38V1 Foreman 30/11: lokasi sudah di-ADJUST, lalu satu type disimpan ulang (hitung_simpan adjust kosong) -> baris itu tidak dipakai stok (hanya adjust="ya" yang dipakai).
+- `stok.opname_sebagian(tgl, lokasi)`; tab Koreksi stok opname menampilkan peringatan + tombol "ADJUST ULANG LOKASI INI".
+- `opname_koreksi`: pada lokasi yang sudah pernah di-ADJUST, hasil koreksi langsung berlaku (adjust="ya").

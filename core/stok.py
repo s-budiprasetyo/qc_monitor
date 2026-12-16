@@ -678,6 +678,23 @@ def opname_status(tgl):
     return out
 
 
+def opname_sebagian(tgl, lokasi):
+    """Type yang hitungan terakhirnya BELUM di-ADJUST padahal lokasi itu sudah pernah di-ADJUST pada tanggal yang sama (mis. type ditambah/diubah sesudah ADJUST).
+    Hitungan seperti ini tidak dipakai stok sampai di-ADJUST ulang. Return list type (kosong bila tidak ada)."""
+    d = data.baca("label_hitung")
+    if d.empty:
+        return []
+    d = d[d["tgl"] == tgl].copy()
+    if "lokasi" not in d.columns:
+        d["lokasi"] = ""
+    d["lokasi"] = d["lokasi"].replace("", FOREMAN)
+    d = d[d["lokasi"] == lokasi]
+    if d.empty or not (d["adjust"] == "ya").any():
+        return []
+    g = d.sort_values("waktu").drop_duplicates("label", keep="last")
+    return sorted(g[(g["adjust"] != "ya") & (g["label"] != KOSONG)]["label"])
+
+
 def opname_baris(tgl, lokasi):
     """{label: (aktual, sistem)} hasil hitung terbaru satu lokasi pada tanggal itu (penanda kosong tidak ikut)."""
     h = hitung_terakhir(tgl, lokasi)
@@ -784,16 +801,21 @@ def opname_koreksi(tgl, lokasi, perubahan, oleh):
     sudah = opname_status(tgl).get(lokasi)
     if sudah is None:
         return "Opname lokasi itu pada tanggal tersebut tidak ditemukan."
+    # lokasi yang SUDAH PERNAH di-ADJUST pada tanggal itu: hasil koreksi langsung berlaku (jangan tertinggal 'belum ADJUST' hanya karena satu type)
+    sudah = bool(sudah) or bool(((d["tgl"] == tgl) & (lk == lokasi) & (d["adjust"] == "ya")).any())
     ubah, baru, sebelum, sesudah = [], [], [], []
     waktu = datetime.now(data.WIB).strftime("%H:%M:%S.%f")
     for i, (lb, a) in enumerate(sorted(perubahan.items())):
         m = (d["tgl"] == tgl) & (lk == lokasi) & (d["label"] == lb)
         if m.any():
             lama = _int(d[m].sort_values("waktu").iloc[-1]["aktual"])
-            if lama == a:
+            belum = sudah and (d[m].sort_values("waktu").iloc[-1]["adjust"] != "ya")
+            if lama == a and not belum:
                 continue
             x = d[m].copy()
             x["aktual"] = str(a)
+            if sudah:
+                x["adjust"] = "ya"
             ubah.append(x)
             sebelum.append(f"{lb}={lama}")
         else:
