@@ -1274,6 +1274,7 @@ CSS_CEK = """<style>
 .ck-c.ck-l{background:#f4f7fc;height:42px;justify-content:flex-end;font-weight:800;color:#5b7399;letter-spacing:.2px;text-align:right}
 .ck-c.ck-h{flex-direction:column;justify-content:center;align-items:center;text-align:center;background:#eef4fe;border-radius:8px}
 .ck-c.ck-h small{font-size:.74rem;font-weight:700;color:#7b8fb0}.ck-c.ck-h b{font-size:.74rem;color:#0b3d91}
+.ck-c.ck-sec{background:#0b3d91!important;color:#fff!important;height:28px!important;min-height:28px!important;border-radius:0}
 .ck-c.ck-r{font-weight:600}.ck-c.ck-b{font-weight:800;color:#0b3d91}.ck-c.ck-mn{color:#b00020}
 .st-key-ck_tr input,.st-key-ck_tr [data-baseweb='select'] *{font-size:.74rem!important}
 .st-key-ck_tr input{text-align:right!important;padding-right:6px!important}
@@ -1336,9 +1337,11 @@ def _baris_cek(pref, cur, awal, asal=None, ring=None):
             kecil = "LABEL" if label.adalah_sni(t) else (label.ket_label(t) or label.kategori_label(t)).upper()
             c.markdown(f"<div class='ck-c ck-h'><small>{kecil}</small><b>{html.escape(t)}</b></div>", unsafe_allow_html=True)
         h[-1].button("＋ Tambah type", key=f"{pref}_ad_btn", width="stretch", on_click=lambda: st.session_state.__setitem__(kb, True))
-        baris = {k: st.columns(W, vertical_alignment="center") for k in ("awal", "inp", "pak", "sisa", "pb", "mj", "jm", "sv")}
-        for k, tx in (("awal", "STOK AWAL"), ("inp", "INPUT KARY."), ("pak", "PEMAKAIAN"), ("sisa", "SISA DI MEJA"), ("pb", "PABRIK"), ("mj", "MEJA"), ("jm", "JUMLAH")):
-            baris[k][0].markdown(f"<div class='ck-c ck-l'>{tx}</div>", unsafe_allow_html=True)
+        baris = {k: st.columns(W, vertical_alignment="center") for k in ("awal", "inp", "pak", "sisa", "hd", "pb", "mj", "jm", "sv")}
+        for k, tx in (("awal", "STOK AWAL"), ("inp", "INPUT KARY."), ("pak", "PEMAKAIAN"), ("sisa", "SISA DI MEJA"), ("hd", "PINDAH LABEL"), ("pb", "KE PABRIK"), ("mj", "KE MEJA"), ("jm", "JUMLAH")):
+            baris[k][0].markdown(f"<div class='ck-c ck-l{' ck-sec' if k == 'hd' else ''}'>{tx}</div>", unsafe_allow_html=True)
+        for c_ in baris["hd"][1:]:
+            c_.markdown("<div class='ck-c ck-sec'></div>", unsafe_allow_html=True)
         for j, (idb, t) in enumerate(ent, start=1):
             aw = int(awal.get(t, 0))
             rg = ring.get(t, {})

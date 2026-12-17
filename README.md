@@ -458,3 +458,10 @@ Jadwal Kerja (upload QC/SK + Setting Manual), Absensi, Lembur, tampilan admin ba
 - Menu "NOTIFIKASI STOK" → "TRACKING STOK" (ikon kaca pembesar).
 - Check Label Meja: tabel dibalik (kolom = type; baris Stok awal, Input Kary., Pemakaian, Sisa, Pabrik, Meja, Jumlah, SIMPAN per type, kolom "＋ Tambah type"); kolom kiri dibekukan, geser samping.
 - Telusuri stok: 13 baris terlihat, kolom DATE & POSISI beku, header singkat (AWAL/BAL/IN/OUT/SAP/AFK/KOR/SISA/SISTEM), posisi M3.P1 / FM.QC / FM.SK, "Summary".
+
+## Tahap 12B
+- App laporan: tombol "↻ Segarkan data" di semua halaman (tanpa login ulang; membuang tembolok data, stok, dan hasil laporan).
+- App laporan: data lama disegarkan di latar paling lambat 2 menit (sebelumnya 30 menit).
+
+## Tahap 12C
+- Check Label Meja: tiga baris pindah diberi pita judul "PINDAH LABEL", baris menjadi KE PABRIK / KE MEJA / JUMLAH.

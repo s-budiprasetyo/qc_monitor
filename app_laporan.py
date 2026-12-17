@@ -2,7 +2,7 @@
 Menu grup LABEL: % Afkir Label, Afkir Kotor (pcs), Stok Label. Tidak ada input data di sini."""
 import streamlit as st
 
-from core import akses
+from core import akses, data, stok
 
 st.set_page_config(page_title="Laporan QC TOTO", page_icon="📊", layout="wide")
 from core import ui as _ui_ping
@@ -20,4 +20,19 @@ halaman = st.navigation(
     ]},
     position="top",
 )
+data.STALE = 120  # app laporan membaca data yang ditulis app lain: segarkan di latar paling lambat tiap 2 menit
+
+
+def _segarkan_semua():
+    """Buang semua tembolok (data, hitungan stok, hasil laporan) tanpa muat ulang / login ulang."""
+    data._tembolok().clear()
+    stok._bersih()
+    stok._PEM_MEMO.clear()
+    st.cache_data.clear()
+    st.session_state["lap_segar_jam"] = data.datetime.now(data.WIB).strftime("%H:%M:%S")
+
+
+_k1, _k2 = st.columns([6, 1.4], vertical_alignment="center")
+_k2.button("↻ Segarkan data", key="lap_segar", width="stretch", on_click=_segarkan_semua,
+           help="Baca ulang data terbaru dari Sheet tanpa login ulang" + (f" (terakhir {st.session_state['lap_segar_jam']})" if st.session_state.get("lap_segar_jam") else ""))
 halaman.run()
