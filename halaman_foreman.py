@@ -1262,6 +1262,22 @@ def dlg_label_bagus():
 
 
 CSS_CEK = """<style>
+.st-key-ck_tr{overflow-x:auto;overflow-y:hidden;padding-bottom:10px;border:1px solid #d5deee;border-radius:10px}
+.st-key-ck_tr [data-testid='stHorizontalBlock']{flex-wrap:nowrap!important;gap:.25rem!important;min-width:max-content;align-items:stretch!important}
+.st-key-ck_tr [data-testid='stColumn']{align-self:stretch!important;display:flex;flex-direction:column;justify-content:center}
+.st-key-ck_tr [data-testid='stColumn']>[data-testid='stVerticalBlock']{height:100%;justify-content:center}
+.st-key-ck_tr [data-testid='stColumn']{min-width:96px!important;flex:0 0 96px!important;width:96px!important}
+.st-key-ck_tr [data-testid='stColumn']:first-child{min-width:92px!important;flex:0 0 92px!important;width:92px!important;position:sticky;left:0;z-index:6;background:#fff;border-right:1px solid #d5deee}
+.st-key-ck_tr [data-testid='stVerticalBlock']{gap:0!important}
+.st-key-ck_tr [data-testid='stElementContainer']{width:100%}
+.ck-c{font-size:.74rem;line-height:1.15;color:#35507f;padding:0 4px;min-height:42px;display:flex;align-items:center;justify-content:flex-end}
+.ck-c.ck-l{background:#f4f7fc;height:42px;justify-content:flex-end;font-weight:800;color:#5b7399;letter-spacing:.2px;text-align:right}
+.ck-c.ck-h{flex-direction:column;justify-content:center;align-items:center;text-align:center;background:#eef4fe;border-radius:8px}
+.ck-c.ck-h small{font-size:.74rem;font-weight:700;color:#7b8fb0}.ck-c.ck-h b{font-size:.74rem;color:#0b3d91}
+.ck-c.ck-r{font-weight:600}.ck-c.ck-b{font-weight:800;color:#0b3d91}.ck-c.ck-mn{color:#b00020}
+.st-key-ck_tr input,.st-key-ck_tr [data-baseweb='select'] *{font-size:.74rem!important}
+.st-key-ck_tr input{text-align:right!important;padding-right:6px!important}
+.st-key-ck_tr button p{font-size:.72rem!important}
 .st-key-ck_tbl [data-testid='stHorizontalBlock']{flex-wrap:nowrap!important;gap:.4rem!important;align-items:center}
 .st-key-ck_tbl [data-testid='stColumn']{min-width:0!important;flex:1 1 0!important}
 .ck-th{font-size:.66rem;font-weight:800;color:#5b7399;letter-spacing:.5px;padding:2px 0 4px}
@@ -1284,9 +1300,14 @@ def _opsi_tujuan(asal):
     return o
 
 
-def _baris_cek(pref, cur, awal, asal=None):
-    """SATU tabel: TYPE | STOK AWAL | DIINPUT KARYAWAN (bisa diubah foreman) | TOTAL HARI ITU | PINDAHKAN | KE.
-    Selalu ada satu baris kosong di bawah untuk menambah type. Return ({type: jumlah diinput}, [(type, jumlah, tujuan)], ditekan_simpan)."""
+_PB_KODE = {"P1": "Pabrik 1", "P2": "Pabrik 2", "SK": "QC SK"}
+
+
+def _baris_cek(pref, cur, awal, asal=None, ring=None):
+    """Tabel DIBALIK (HP): tiap type = satu kolom; baris: STOK AWAL · INPUT KARY. (bisa diubah) · PEMAKAIAN (SAP+afkir) · SISA DI MEJA · PABRIK tujuan (P1/P2/FM/SK) ·
+    MEJA tujuan (tidak ada bila FM) · JUMLAH dipindah · SIMPAN per type. Kolom terakhir = tambah type. Kolom kiri (nama baris) dibekukan, geser ke samping.
+    Return ({type: jumlah diinput}, [(type, jumlah, tujuan)], type yang ditekan SIMPAN atau None)."""
+    ring = ring or {}
     ke = f"{pref}_ent"
     info = {r.label: r for r in cur.itertuples()}
     if ke not in st.session_state:
@@ -1301,49 +1322,61 @@ def _baris_cek(pref, cur, awal, asal=None):
     ent = st.session_state[ke]
     sudah = {x[1] for x in ent}
     opsi = [(t, k) for t, k in _semua_type_pilihan() if t not in sudah]
-    kat_dari = dict(opsi)
-    W = [1.4, 0.7, 1.1, 0.8, 1.0, 1.9]
-    hasil, pencet, pindah = {}, False, []
-    tuj = _opsi_tujuan(asal) if asal else {}
-    with st.container(key="ck_tbl"):
+    hasil, pindah, ditekan = {}, [], None
+    kb = f"{pref}_ad_pt_buka"
+    n = len(ent)
+
+    def _sel(t):
+        return f"<div class='ck-c'>{t}</div>"
+    with st.container(key="ck_tr"):
+        W = [1] * (n + 2)
         h = st.columns(W)
-        for c, tx, al in zip(h, ("TYPE", "STOK AWAL", "DIINPUT KARYAWAN", "TOTAL", "PINDAHKAN", "KE"), ("left", "right", "left", "right", "left", "left")):
-            c.markdown(f"<div class='ck-th' style='text-align:{al}'>{tx}</div>", unsafe_allow_html=True)
-        for idb, t in ent:
-            r = st.columns(W, vertical_alignment="center")
-            nm = t
+        h[0].markdown("<div class='ck-c ck-l'>TYPE</div>", unsafe_allow_html=True)
+        for c, (idb, t) in zip(h[1:], ent):
             kecil = "LABEL" if label.adalah_sni(t) else (label.ket_label(t) or label.kategori_label(t)).upper()
-            x = info.get(t)
-            if x is None:
-                oleh_t = ""
-            elif x.foreman:
-                oleh_t = f"<span class='fm'>Foreman · {html.escape(x.oleh)} {x.jam}</span>"
-            else:
-                oleh_t = f"{html.escape(x.oleh)} · {x.jam}"
-            r[0].markdown(f"<div class='ck-ty'><small>{kecil}</small><b>{nm}</b><i>{oleh_t}</i></div>", unsafe_allow_html=True)
+            c.markdown(f"<div class='ck-c ck-h'><small>{kecil}</small><b>{html.escape(t)}</b></div>", unsafe_allow_html=True)
+        h[-1].button("＋ Tambah type", key=f"{pref}_ad_btn", width="stretch", on_click=lambda: st.session_state.__setitem__(kb, True))
+        baris = {k: st.columns(W, vertical_alignment="center") for k in ("awal", "inp", "pak", "sisa", "pb", "mj", "jm", "sv")}
+        for k, tx in (("awal", "STOK AWAL"), ("inp", "INPUT KARY."), ("pak", "PEMAKAIAN"), ("sisa", "SISA DI MEJA"), ("pb", "PABRIK"), ("mj", "MEJA"), ("jm", "JUMLAH")):
+            baris[k][0].markdown(f"<div class='ck-c ck-l'>{tx}</div>", unsafe_allow_html=True)
+        for j, (idb, t) in enumerate(ent, start=1):
             aw = int(awal.get(t, 0))
-            r[1].markdown(f"<div class='ck-sb'>{aw:,}</div>".replace(",", "."), unsafe_allow_html=True)
-            v = r[2].number_input(f"Diinput {t} {idb}", min_value=0, max_value=9999999, step=1, key=f"{pref}_n_{idb}", label_visibility="collapsed")
+            rg = ring.get(t, {})
+            baris["awal"][j].markdown(f"<div class='ck-c ck-r'>{aw:,}</div>".replace(",", "."), unsafe_allow_html=True)
+            v = baris["inp"][j].number_input(f"Input {t} {idb}", min_value=0, max_value=9999999, step=1, key=f"{pref}_n_{idb}", label_visibility="collapsed")
             v = int(v or 0)
             hasil[t] = v
-            r[3].markdown(f"<div class='ck-sb tot'>{aw + v:,}</div>".replace(",", "."), unsafe_allow_html=True)
+            x = info.get(t)
+            v_simpan = int(x.jumlah) if x is not None else 0
+            pak = int(rg.get("sap", 0)) + int(rg.get("afkir", 0))
+            baris["pak"][j].markdown(f"<div class='ck-c ck-r'>{f'{pak:,}'.replace(',', '.') if pak else ''}</div>", unsafe_allow_html=True)
+            sisa = int(rg["sisa"]) + (v - v_simpan) if rg else aw + v - pak
+            baris["sisa"][j].markdown(f"<div class='ck-c ck-r ck-b{' ck-mn' if sisa < 0 else ''}'>{sisa:,}</div>".replace(",", "."), unsafe_allow_html=True)
+            pb = ps = None
+            jm = None
             if asal:
-                pj = r[4].number_input(f"Pindahkan {t} {idb}", min_value=0, max_value=9999999, step=1, value=None, placeholder="0", key=f"{pref}_pj_{idb}", label_visibility="collapsed")
-                ke_ = r[5].selectbox(f"Ke {t} {idb}", list(tuj), index=None, placeholder="Pilih tujuan…", key=f"{pref}_ke_{idb}", label_visibility="collapsed")
-                if pj:
-                    pindah.append((t, int(pj), tuj.get(ke_) if ke_ else None))
-        # baris kosong: klik untuk menambah type (SNI boleh berdiri sendiri, tanpa type induknya)
+                pb = baris["pb"][j].selectbox(f"Pabrik {t} {idb}", ["P1", "P2", "FM", "SK"], index=None, placeholder="—", key=f"{pref}_pb_{idb}", label_visibility="collapsed")
+                mej = None
+                if pb in _PB_KODE:
+                    daftar = [m for m in label.meja_daftar(_PB_KODE[pb]) if (_PB_KODE[pb], m) != (asal[0], str(asal[1]))]
+                    mej = baris["mj"][j].selectbox(f"Meja {t} {idb}", daftar, index=None, placeholder="—", key=f"{pref}_mj_{idb}_{pb}", label_visibility="collapsed")
+                else:
+                    baris["mj"][j].markdown(f"<div class='ck-c ck-r' style='color:#9aa8c2'>{'—' if pb != 'FM' else 'Foreman'}</div>", unsafe_allow_html=True)
+                jm = baris["jm"][j].number_input(f"Jumlah {t} {idb}", min_value=0, max_value=9999999, step=1, value=None, placeholder="0", key=f"{pref}_pj_{idb}", label_visibility="collapsed")
+                tujuan = stok.FOREMAN if pb == "FM" else ((_PB_KODE[pb], mej) if (pb in _PB_KODE and mej) else None)
+                if jm:
+                    pindah.append((t, int(jm), tujuan))
+            if baris["sv"][j].button("SIMPAN", key=f"{pref}_sv_{idb}", type="primary", width="stretch"):
+                ditekan = t
+    if st.session_state.get(kb):
         pilih = label_ui.pilih_type(f"{pref}_ad", opsi, tombol="＋ Tambah type")
         if pilih:
             ent.append([st.session_state[f"{pref}_nid"], pilih])
             st.session_state[f"{pref}_nid"] += 1
-            st.session_state[f"{pref}_na"] = st.session_state.get(f"{pref}_na", 0) + 1
             st.rerun(scope="fragment")
-    st.caption("Ubah angka di kolom DIINPUT KARYAWAN (tambah atau kurangi) lalu SIMPAN. Setelah disimpan, pengisinya tercatat sebagai Foreman. "
-               "TOTAL = stok awal + yang diinput hari itu.")
-    if st.button("SIMPAN", type="primary", width="stretch", key=f"{pref}_simpan"):
-        pencet = True
-    return hasil, pindah, pencet
+    st.caption("INPUT KARY. bisa diubah (koreksi). PEMAKAIAN = SAP + afkir hari itu (kosong bila belum ada). SIMPAN di bawah tiap type menyimpan koreksi dan pemindahan type itu saja. "
+               "Tujuan: P1 / P2 / SK = pilih meja, FM = kembali ke Foreman. Geser ke samping untuk type lain.")
+    return hasil, pindah, ditekan
 
 
 def _check_foreman(dept, tgl):
@@ -1411,33 +1444,30 @@ def dlg_check_label():
                     "Bila ada yang salah, ubah jumlahnya di tabel lalu SIMPAN.</div>", unsafe_allow_html=True)
     else:
         st.markdown("<div class='ck-in'>Belum ada label diterima di meja ini pada tanggal ini.</div>", unsafe_allow_html=True)
-    hasil, pindah, pencet = _baris_cek("ckf", cur, awal, (pabrik, str(meja)))
-    st.caption("Kolom PINDAHKAN + KE: pindahkan label dari meja ini ke meja lain atau kembali ke Foreman. Satu tombol SIMPAN menyimpan koreksi jumlah dan pemindahannya.")
-    if pencet:
-        if any(ke is None for _lb, _n, ke in pindah):
-            st.error("Pilih tujuan (meja atau Foreman) untuk setiap type yang dipindahkan.")
+    ring = stok.meja_ringkas(pabrik, meja, tgl)
+    hasil, pindah, tekan = _baris_cek("ckf", cur, awal, (pabrik, str(meja)), ring)
+    if tekan:
+        t = tekan
+        pj = [x for x in pindah if x[0] == t]
+        if pj and pj[0][2] is None:
+            st.error(f"{t}: pilih tujuan dulu (P1 / P2 / SK + nomor meja, atau FM untuk Foreman).")
             return
-        n, galat = stok.meja_cek_simpan(tgl, pabrik, meja, hasil, oleh)
+        n, galat = stok.meja_cek_simpan(tgl, pabrik, meja, {t: hasil[t]}, oleh)
         if galat:
             st.error(galat)
             return
         gal2, np_ = None, 0
-        per_tuj = {}
-        for lb_, n_, ke in pindah:
-            per_tuj.setdefault(ke if ke == stok.FOREMAN else tuple(ke), []).append((lb_, n_))
-        for ke, bar in per_tuj.items():
-            gal2 = stok.pindah_simpan(tgl, pabrik, str(meja), ke, bar, oleh)
-            if gal2:
-                break
-            np_ += len(bar)
+        if pj:
+            gal2 = stok.pindah_simpan(tgl, pabrik, str(meja), pj[0][2], [(t, pj[0][1])], oleh)
+            np_ = 0 if gal2 else 1
         if gal2:
             st.error(gal2 + (" (koreksi jumlah sudah tersimpan)" if n else ""))
         elif n == 0 and np_ == 0:
-            st.info("Tidak ada perubahan jumlah.")
+            st.info(f"{t}: tidak ada perubahan.")
         else:
             label_ui._reset("ckf")
             st.session_state.pop("ck_ctx", None)
-            st.session_state["ck_toast"] = (f"Tersimpan: {n} type diperbarui" if n else "Tersimpan") + (f", {np_} type dipindahkan." if np_ else ".")
+            st.session_state["ck_toast"] = f"{t}: " + ("jumlah diperbarui" if n else "") + (", " if n and np_ else "") + ("dipindahkan" if np_ else "") + "."
             st.rerun(scope="fragment")
 
 
@@ -2137,14 +2167,20 @@ def _telusuri(oleh):
         st.caption("Tidak ada transaksi untuk type ini pada rentang itu.")
         return
     baris, gaya = [], []
-    kol = ["TANGGAL", "POSISI", "STOK AWAL", "BALANCING", "IN", "KELUAR", "SAP", "AFKIR", "KOREKSI", "SISA BAL.", "STOK SISTEM", "JAM", "PIC", "KETERANGAN"]
+    kol = ["DATE", "POSISI", "AWAL", "BAL", "IN", "OUT", "SAP", "AFK", "KOR", "SISA", "SISTEM", "JAM", "PIC", "KETERANGAN"]
+
+    def _pos(lk):
+        if stok.adalah_foreman(lk):
+            return "FM.SK" if lk == stok.FOREMAN_SK else "FM.QC"
+        pb, m = lk.split("|", 1)
+        return f"M{m}." + {"Pabrik 1": "P1", "Pabrik 2": "P2", "QC SK": "SK"}.get(pb, pb)
     for g in grup:
         sm = g["jenis"] == "summary"
-        baris.append({"TANGGAL": f"{g['tgl'][8:10]}/{g['tgl'][5:7]}", "POSISI": "SUMMARY" if sm else stok.lok_nama(g["lk"]),
-                      "STOK AWAL": "" if g["awal"] is None else _n0(g["awal"]), "BALANCING": "" if g["bal"] is None else _n0(g["bal"]),
-                      "IN": _n(g["masuk"]), "KELUAR": _n(g["keluar"]), "SAP": _n(g["sap"]), "AFKIR": _n(g["afkir"]),
-                      "KOREKSI": (f"{g['koreksi']:+d}" if g["koreksi"] else ""), "SISA BAL.": "" if g["sisa"] is None else _n0(g["sisa"]),
-                      "STOK SISTEM": "" if g["sistem"] is None else _n0(g["sistem"]),
+        baris.append({"DATE": f"{g['tgl'][8:10]}/{g['tgl'][5:7]}", "POSISI": "Summary" if sm else _pos(g["lk"]),
+                      "AWAL": "" if g["awal"] is None else _n0(g["awal"]), "BAL": "" if g["bal"] is None else _n0(g["bal"]),
+                      "IN": _n(g["masuk"]), "OUT": _n(g["keluar"]), "SAP": _n(g["sap"]), "AFK": _n(g["afkir"]),
+                      "KOR": (f"{g['koreksi']:+d}" if g["koreksi"] else ""), "SISA": "" if g["sisa"] is None else _n0(g["sisa"]),
+                      "SISTEM": "" if g["sistem"] is None else _n0(g["sistem"]),
                       "JAM": "" if sm else ("~" if g["perkiraan"] else "") + g["jam"], "PIC": g["pic"] or ("" if sm else "–"), "KETERANGAN": g["ket"]})
         gaya.append("sm" if sm else ("mn" if g["minus"] and not g["fm"] else ("fm" if g["minus"] else ("fb" if g["fm"] else ""))))
 
@@ -2161,18 +2197,19 @@ def _telusuri(oleh):
                 g.iloc[i, :] = "background-color:#f4f8ff"
             elif kls == "sm":
                 g.iloc[i, :] = "background-color:#fff3c4;font-weight:800"
-        g["STOK SISTEM"] = g["STOK SISTEM"] + ";font-weight:800"
+        g["SISTEM"] = g["SISTEM"] + ";font-weight:800"
         g["POSISI"] = g["POSISI"] + ";font-weight:700;color:#0b3d91"
         return g
-    LB = {"STOK AWAL": 95, "BALANCING": 95, "IN": 70, "KELUAR": 80, "SAP": 70, "AFKIR": 70, "KOREKSI": 85, "SISA BAL.": 90, "STOK SISTEM": 105}
+    LB = {"AWAL": 46, "BAL": 40, "IN": 38, "OUT": 42, "SAP": 38, "AFK": 40, "KOR": 44, "SISA": 44, "SISTEM": 58}
     ang = {c_: st.column_config.TextColumn(c_, alignment="right", width=w_) for c_, w_ in LB.items()}
-    st.dataframe(df.style.apply(_gaya, axis=None), hide_index=True, width="stretch", height=min(60 + 36 * len(df), 620),
-                 column_config={"TANGGAL": st.column_config.TextColumn("TANGGAL", pinned=True, width=75), "POSISI": st.column_config.TextColumn("POSISI", width=150),
-                                "JAM": st.column_config.TextColumn("JAM", width=70), "PIC": st.column_config.TextColumn("PIC", width=160),
-                                "KETERANGAN": st.column_config.TextColumn("KETERANGAN", width=380), **ang})
+    RH = 28  # tinggi baris; 13 baris (termasuk judul kolom) terlihat, sisanya digulir
+    st.dataframe(df.style.apply(_gaya, axis=None), hide_index=True, width="stretch", row_height=RH, height=13 * RH + 3,
+                 column_config={"DATE": st.column_config.TextColumn("DATE", pinned=True, width=46), "POSISI": st.column_config.TextColumn("POSISI", pinned=True, width=62),
+                                "JAM": st.column_config.TextColumn("JAM", width=52), "PIC": st.column_config.TextColumn("PIC", width=110),
+                                "KETERANGAN": st.column_config.TextColumn("KETERANGAN", width=300), **ang})
     st.caption("Baris dikelompokkan per POSISI (Foreman dulu, lalu tiap meja), urut jam di dalam posisi. STOK AWAL = stok posisi itu di awal hari (0 tetap tampil); "
-               "BALANCING = SISA BAL. baris sebelumnya; SISA BAL. = BALANCING (atau STOK AWAL) + IN − KELUAR − SAP − AFKIR ± KOREKSI; STOK SISTEM = stok posisi setelah transaksi terakhir hari itu. "
-               "SUMMARY per tanggal: IN hanya dari Packing / gudang konsumen; KOREKSI = ADJUST opname + distribusi QC↔SK, sehingga STOK AWAL + IN − SAP − AFKIR ± KOREKSI = STOK SISTEM. "
+               "AWAL = stok awal posisi; BAL = SISA baris sebelumnya; SISA = BAL (atau AWAL) + IN − OUT − SAP − AFK ± KOR; SISTEM = stok posisi setelah transaksi terakhir hari itu. "
+               "SUMMARY per tanggal: IN hanya dari Packing / gudang konsumen; KOR = ADJUST opname + distribusi QC↔SK, sehingga AWAL + IN − SAP − AFK ± KOR = SISTEM. M3.P1 = Meja 3 Pabrik 1; FM = Foreman. "
                "Posisi tanpa transaksi pada hari itu tidak ditampilkan. Merah = sisa meja minus; oranye = sisa Foreman minus. ~ = jam perkiraan (SAP tidak punya jam).")
 
 
@@ -2223,10 +2260,10 @@ CSS_TS = """<style>
 </style>"""
 
 
-@st.dialog("NOTIFIKASI STOK LABEL", width="large")
+@st.dialog("TRACKING STOK LABEL", width="large")
 def dlg_notif_stok():
     kontrol_jendela("inputlabel")
-    kepala("label", "NOTIFIKASI STOK LABEL")
+    kepala("label", "TRACKING STOK LABEL")
     st.markdown(label_ui.CSS + CSS_JENDELA + CSS_TBL, unsafe_allow_html=True)
     if st.session_state.get("pf_toast"):
         st.toast(st.session_state.pop("pf_toast"), icon="✅")
@@ -2318,7 +2355,7 @@ def _hub():
             "check": ("CHECK LABEL", "Label keluar ke karyawan per meja, cek stok meja", "check", dlg_check_label, "Fungsi", "Per meja"),
             "opname": ("STOK OPNAME LABEL", "Hitung fisik label per lokasi, pabrik, dan meja", "calc", dlg_opname, "Status", ket_op),
             "selisih": ("SELISIH STOK OPNAME", "Bandingkan stok sistem dengan hitungan fisik, lalu ADJUST", "bars", dlg_selisih, "Status", ket_op),
-            "notif": ("NOTIFIKASI STOK", "Pemakaian SAP per karyawan, stok minus, laporan karyawan", "bell", dlg_notif_stok, "Notifikasi", ket_nt),
+            "notif": ("TRACKING STOK", "Pemakaian SAP per karyawan, stok minus, laporan karyawan", "search", dlg_notif_stok, "Notifikasi", ket_nt),
             "perbaikan": ("PERBAIKAN DATA", "Pindah stok antar meja, koreksi label diterima, koreksi stok opname", "wrench", dlg_perbaikan, "Fungsi", "Koreksi"),
             "operator": ("DAFTAR OPERATOR", "Daftarkan operator untuk Input Label Afkir", "user", dlg_operator, "Fungsi", "Akun operator")}
     daftar = [{"id": k, "label": v[0], "sub": v[1], "icon": v[2], "status_label": v[4], "status": v[5], "disabled": False}

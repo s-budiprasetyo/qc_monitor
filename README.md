@@ -453,3 +453,8 @@ Jadwal Kerja (upload QC/SK + Setting Manual), Absensi, Lembur, tampilan admin ba
 - Penyebab kasus L38V1 Foreman 30/11: lokasi sudah di-ADJUST, lalu satu type disimpan ulang (hitung_simpan adjust kosong) -> baris itu tidak dipakai stok (hanya adjust="ya" yang dipakai).
 - `stok.opname_sebagian(tgl, lokasi)`; tab Koreksi stok opname menampilkan peringatan + tombol "ADJUST ULANG LOKASI INI".
 - `opname_koreksi`: pada lokasi yang sudah pernah di-ADJUST, hasil koreksi langsung berlaku (adjust="ya").
+
+## Tahap 12A (desain HP)
+- Menu "NOTIFIKASI STOK" → "TRACKING STOK" (ikon kaca pembesar).
+- Check Label Meja: tabel dibalik (kolom = type; baris Stok awal, Input Kary., Pemakaian, Sisa, Pabrik, Meja, Jumlah, SIMPAN per type, kolom "＋ Tambah type"); kolom kiri dibekukan, geser samping.
+- Telusuri stok: 13 baris terlihat, kolom DATE & POSISI beku, header singkat (AWAL/BAL/IN/OUT/SAP/AFK/KOR/SISA/SISTEM), posisi M3.P1 / FM.QC / FM.SK, "Summary".
