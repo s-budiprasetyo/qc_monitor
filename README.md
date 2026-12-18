@@ -474,3 +474,7 @@ Jadwal Kerja (upload QC/SK + Setting Manual), Absensi, Lembur, tampilan admin ba
 
 ## Tahap 12F
 - Jendela rincian afkir: kolom LOKASI (M2.P1 / M2.SK dari input foreman; OP105 dst dari SAP; "SAP" bila belum ada input).
+
+## Tahap 13A — Penyebaran Body OP100
+- Menu baru "PENYEBARAN BODY → Penyebaran Body OP100" di app laporan; mode QC (QC OP100), SK First Firing, SK Refiring (QCSK OP100 + Jenis Proses); tanggal = Posting Date.
+- Per type dipecah per Kode Pabrik + Jenis Forming bila type punya >1 kombinasi (HP=HPC, MC=(MESIN), `#PABRIK n`); baris PERIKSA/PERBAIKAN/GERINDA/TAP(type L saja)/KIRIM/AFKIR + persen terhadap PERIKSA; type tanpa nilai tidak tampil; unduh Excel.
