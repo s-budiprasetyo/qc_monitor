@@ -139,7 +139,84 @@ if ringkas:
     df = df.copy()
     df["T"] = df[["K", "L", "M", "N"]].sum(axis=1)
     df["U"] = [t / j if j else 0 for t, j in zip(df["T"], df["J"])]
-st.markdown(f"<div class='bungkus'>{_tabel(df)}</div>", unsafe_allow_html=True)
+
+
+def _tabel_klik(d):
+    """Tabel interaktif: klik angka afkir (kolom AFKIR PROSES sampai SETTING CR) membuka rincian tanggal / type / PIC."""
+    _pendek = {"RENCANA PRODUKSI": "RENCANA", "PENGAMBILAN (BKB)": "BKB", "TOTAL RUSAK": "TOTAL"}
+    kolom = [(c, _pendek.get(t.replace("<br>", " "), t.replace("<br>", " "))) for c, t in KOLOM]
+    t = R.total(d)
+    pet, baris = [], []  # pet: (kode baris | None, kelas)
+
+    def tambah(n, no, kelas):
+        x = d.loc[n]
+        r = {"TYPE": n}
+        for c, tt in kolom[2:-1]:
+            r[tt] = _f(x[c])
+        r[kolom[-1][1]] = f"{x['U'] * 100:.1f}%".replace(".", ",") if x["J"] else "-"
+        baris.append(r)
+        pet.append((n, kelas))
+    for i, n in enumerate(R.NAMA):
+        tambah(n, i + 1, "ce7" if n == "CE7" else "")
+    r = {"TYPE": "TOTAL"}
+    for c, tt in kolom[2:-1]:
+        r[tt] = _f(t[c])
+    r[kolom[-1][1]] = f"{t['U'] * 100:.1f}%".replace(".", ",") if t["J"] else "-"
+    baris.append(r)
+    pet.append((None, "tot"))
+    tambah(R.SNI, 47, "sni")
+    afk = ("K", "L", "M", "N", "O", "P", "Q", "R", "S", "T")
+    r = {"TYPE": "TOTAL + SNI"}
+    for c, tt in kolom[2:-1]:
+        r[tt] = _f(t[c] + d.loc[R.SNI, c]) if c in afk else ""
+    r[kolom[-1][1]] = ""
+    baris.append(r)
+    pet.append((None, "tot"))
+    tb = pd.DataFrame(baris)
+    warna = {"ce7": "background-color:#fff9e5", "sni": "background-color:#fff7ec;color:#7a5a1e", "tot": "background-color:#eaf3ff;font-weight:800;color:#0b3d91"}
+    gaya = pd.DataFrame([[warna.get(k, "")] * len(tb.columns) for _, k in pet], columns=tb.columns)
+    klik = {tt: c for c, tt in kolom if c in ("K", "L", "M", "N", "O", "P", "Q", "R", "S")}
+    for tt in klik:  # angka yang bisa diklik: biru
+        for i, (n, _) in enumerate(pet):
+            if n and tb.loc[i, tt] != "-":
+                gaya.loc[i, tt] += ";color:#1a5fc8;font-weight:700;text-decoration:underline"
+    ang = {tt: st.column_config.TextColumn(tt, alignment="right", width=max(58, 8 * len(tt) + 26)) for _, tt in kolom[2:]}
+    ev = st.dataframe(tb.style.apply(lambda _: gaya, axis=None), hide_index=True, width="stretch", height=640, row_height=30,
+                      on_select="rerun", selection_mode="single-cell", key=f"rp_tb_{st.session_state.get('rp_tbn', 0)}",
+                      column_config={"TYPE": st.column_config.TextColumn("TYPE", pinned=True, width=96), **ang})
+    cells = list(getattr(ev.selection, "cells", []) or [])
+    if cells:
+        bi, kn = cells[0]
+        if kn in klik and 0 <= bi < len(pet) and pet[bi][0] and tb.loc[bi, kn] != "-":
+            st.session_state["rp_tbn"] = st.session_state.get("rp_tbn", 0) + 1  # kosongkan pilihan agar sel yang sama bisa diklik lagi
+            _dlg_rincian(klik[kn], kn, pet[bi][0], int(d.loc[pet[bi][0], klik[kn]]))
+
+
+@st.dialog("RINCIAN AFKIR", width="large")
+def _dlg_rincian(kode, judul, nama, nilai):
+    jd = judul
+    st.markdown(f"**{jd}** · **{nama}** · {dept_pil}" + (f" · minggu {'+'.join(map(str, pilih))}" if hari else f" · {R.NAMA_BULAN[bulan_n]} {tahun}"))
+    det = R.rincian(bulan, dept, hari, kode, nama)
+    tot = int(det["pcs"].sum()) if len(det) else 0
+    if not len(det):
+        st.info("Tidak ada rincian kejadian untuk angka ini.")
+        return
+    st.markdown(f"Total rincian **{tot:,} pcs** dari {len(det)} baris".replace(",", "."))
+    if tot != nilai:
+        st.caption(f"Angka di tabel {nilai:,} pcs; selisih terjadi bila angka afkir proses dikoreksi foreman (angka foreman dipakai di tabel) atau pembulatan.".replace(",", "."))
+    tp = det.copy()
+    tp["tgl"] = [f"{str(x)[8:10]}/{str(x)[5:7]}" for x in tp["tgl"]]
+    kol_ = {"tgl": "TANGGAL", "dept": "DEPT", "type": "TYPE", "pic": "PIC", "pcs": "PCS"}
+    if dept != "GAB":
+        tp = tp.drop(columns=["dept"])
+    tp = tp.rename(columns=kol_)
+    st.dataframe(tp, hide_index=True, width="stretch", height=min(420, 38 + 35 * len(tp)),
+                 column_config={"PCS": st.column_config.NumberColumn("PCS", format="%d", width=70), "TANGGAL": st.column_config.TextColumn("TANGGAL", width=80)})
+    st.caption("Per tanggal kerja (Transaction Date), per type, dan PIC (karyawan).")
+
+
+_tabel_klik(df)
+st.caption("Klik angka biru (kolom Afkir Proses sampai Setting CR) untuk melihat tanggal, type, dan PIC kejadiannya.")
 st.caption("Baris CE7 = CE7 + semua warna. Baris SNI = jumlah semua type CW kecuali CW52J. TOTAL tidak memuat baris SNI; baris TOTAL + SNI = jumlah label afkir sebenarnya (type + label SNI), sama dengan TOTAL QC (atau TOTAL QC SK) pada laporan Afkir Label per karyawan. "
            "Stok sistem dan stok akhir aktual (kolom X, Y) serta stok body (AG–AM) ada di file Excel.")
 

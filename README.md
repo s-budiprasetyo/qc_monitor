@@ -465,3 +465,6 @@ Jadwal Kerja (upload QC/SK + Setting Manual), Absensi, Lembur, tampilan admin ba
 
 ## Tahap 12C
 - Check Label Meja: tiga baris pindah diberi pita judul "PINDAH LABEL", baris menjadi KE PABRIK / KE MEJA / JUMLAH.
+
+## Tahap 12D
+- Rekapan Pemakaian: tabel jadi interaktif; angka biru di kolom Afkir Proses–Setting CR (mode Lengkap) dan Afkir Proses–Garis (mode Ringkas) bisa diklik → jendela rincian tanggal / type / PIC / pcs (`rekap_pakai.rincian`).

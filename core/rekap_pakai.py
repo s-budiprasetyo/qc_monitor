@@ -364,3 +364,46 @@ def riwayat():
         return json.loads(RIWAYAT.read_text(encoding="utf-8"))
     except Exception:
         return {}
+
+
+# ---------------------------------------------------------------- rincian kejadian (klik angka di laporan)
+_LP_KOLOM = {"K": "proses", "L": "lengket", "M": "kotor", "N": "garis"}
+
+
+def rincian(bulan, dept_pilih, hari, kol, nama):
+    """Rincian satu sel laporan: DataFrame[tgl, dept, type, pic, pcs] dari data yang SAMA dengan angka di tabel.
+    kol: K (afkir proses), L, M, N (input afkir foreman / SAP per karyawan) atau O..S (afkir SAP per OP). nama: baris laporan (type / CE7 / SNI)."""
+    dep = ["QC", "SK"] if dept_pilih == "GAB" else [dept_pilih]
+    hs = set(hari) if hari else None
+    out = []
+    lb_baris = SNI if nama == SNI else INTERNAL.get(nama, nama)
+    if kol in _LP_KOLOM:
+        try:
+            lp = laporan.tabel(bulan)
+        except Exception:
+            lp = pd.DataFrame()
+        if len(lp):
+            if hs:
+                lp = lp[lp["tgl"].map(_hari).isin(hs)]
+            lp = lp[lp["label"] == lb_baris]
+            for r in lp.itertuples():
+                dp = "SK" if r.bagian == "QC SK" else "QC"
+                v = int(getattr(r, _LP_KOLOM[kol]))
+                if dp in dep and v:
+                    out.append({"tgl": r.tgl, "dept": dp, "type": KE_NAMA.get(r.induk or r.label, r.induk or r.label), "pic": r.nama, "pcs": v})
+    elif kol in OP_AFKIR.values():
+        op = {v: k for k, v in OP_AFKIR.items()}[kol]
+        h = logic.hasil_bulan(bulan)
+        if len(h):
+            s, _ = _sap(bulan)
+            nm = {str(p): n for p, n in zip(h["prn"].astype(str), h["nama_sap"])} if "nama_sap" in h.columns and "prn" in h.columns else {}
+            if hs:
+                s = s[s["tgl"].map(_hari).isin(hs)]
+            s = s[(s["op"] == op) & (s["dept"].isin(dep)) & (s["aftot"] > 0)]
+            for r in s.itertuples():
+                if lb_baris in laporan.pasangan(r.label):
+                    out.append({"tgl": r.tgl, "dept": r.dept, "type": KE_NAMA.get(r.label, r.label), "pic": nm.get(str(r.prn), str(r.prn)), "pcs": int(r.aftot)})
+    d = pd.DataFrame(out, columns=["tgl", "dept", "type", "pic", "pcs"])
+    if len(d):
+        d = d.groupby(["tgl", "dept", "type", "pic"], as_index=False)["pcs"].sum().sort_values(["tgl", "type", "pic"]).reset_index(drop=True)
+    return d
