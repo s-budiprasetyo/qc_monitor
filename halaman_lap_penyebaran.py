@@ -27,7 +27,8 @@ table.pb th.c2{left:130px;z-index:5;min-width:84px}
 table.pb tr.per td{font-weight:700;background:#f3f8ff}
 table.pb tr.per td.ty{background:#eef4ff}
 table.pb tr.akhir td{border-bottom:2px solid #8fa9d6}
-table.pb td.tt{font-weight:800;background:#eaf3ff;color:#0b3d91}
+table.pb td.tt{font-weight:900;font-size:14.5px;background:#eaf3ff;color:#0b3d91}
+table.pb th.tt{font-size:13px;background:#0b3d91}
 .bungkus{overflow:auto;max-height:680px;border:1px solid #d6e4f8;border-radius:10px}
 @media (max-width:700px){.lp-judul{font-size:1.5rem}table.pb td.ty,table.pb th.c1{min-width:78px;max-width:78px;font-size:10.5px}table.pb td.bk,table.pb th.c2{left:78px;min-width:64px;font-size:10.5px}table.pb td{padding:3px 4px}}
 </style>
@@ -66,8 +67,9 @@ def _p(v, per):
 
 
 h = ["<div class='bungkus'><table class='pb'><tr><th rowspan=2 class='c1'>TYPE</th><th rowspan=2 class='c2'>&nbsp;</th>"]
-h += [f"<th colspan=2>{d}</th>" for d in range(1, n + 1)] + ["<th colspan=2>TOTAL</th></tr><tr class='h2'>"]
-h += ["<th>PCS</th><th>%</th>"] * (n + 1) + ["</tr>"]
+hari = P.hari_aktif(blok, n)
+h += [f"<th colspan=2>{d}</th>" for d in hari] + ["<th colspan=2 class='tt'>TOTAL</th></tr><tr class='h2'>"]
+h += ["<th>PCS</th><th>%</th>"] * (len(hari) + 1) + ["</tr>"]
 for b in blok:
     rows = P.baris_blok(b)
     per = b["nilai"]["PERIKSA"]
@@ -77,9 +79,9 @@ for b in blok:
         if k == 0:
             h.append(f"<td class='ty' rowspan={len(rows)}>{b['nama']}</td>")
         h.append(f"<td class='bk'>{nm}</td>")
-        for i in range(n):
-            v = b["nilai"][nm][i]
-            pr = per[i]
+        for d_ in hari:
+            v = b["nilai"][nm][d_ - 1]
+            pr = per[d_ - 1]
             pc = ("100%" if pr else "") if nm == "PERIKSA" else _p(v, pr)
             h.append(f"<td>{_f(v)}</td><td class='p'>{pc}</td>")
         v, pr = sum(b["nilai"][nm]), sum(per)
@@ -87,6 +89,6 @@ for b in blok:
         h.append(f"<td class='tt'>{_f(v)}</td><td class='tt'>{pc}</td></tr>")
 h.append("</table></div>")
 st.markdown("".join(h), unsafe_allow_html=True)
-st.caption(ket + " Type dipecah per Kode Pabrik + Jenis Forming bila type itu punya lebih dari satu kombinasi (HP = HPC, MC = (MESIN)). Baris TAP hanya untuk type L.")
+st.caption(ket + " Tanggal tanpa nilai (libur / SAP belum diupdate) disembunyikan. Type dipecah per Kode Pabrik + Jenis Forming bila type itu punya lebih dari satu kombinasi (HP = HPC, MC = (MESIN)). Baris TAP hanya untuk type L.")
 st.download_button("⬇ Unduh Excel", P.ke_excel(bulan, mode), file_name=f"PENYEBARAN BODY {mode} {bulan}.xlsx",
                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", key="pb_unduh")

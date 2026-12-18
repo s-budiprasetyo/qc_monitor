@@ -80,6 +80,11 @@ def baris_blok(b):
     return [x for x, _ in BARIS if x != "TAP" or b["tap"]]
 
 
+def hari_aktif(blok, n):
+    """Tanggal (1..n) yang punya nilai di salah satu blok; tanggal kosong (libur / SAP belum diupdate) disembunyikan."""
+    return [d for d in range(1, n + 1) if any(b["nilai"][x][d - 1] for b in blok for x in b["nilai"])]
+
+
 def pct(nilai, jumlah, periksa):
     """% terhadap PERIKSA; PERIKSA sendiri 100% bila ada isi, kosong bila 0."""
     return None if not periksa else (1.0 if nilai is None else nilai / periksa)
@@ -91,6 +96,7 @@ def ke_excel(bulan, mode):
     from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
     from openpyxl.utils import get_column_letter as L
     blok, n = hitung(bulan, mode)
+    hari = hari_aktif(blok, n)
     wb = Workbook()
     ws = wb.active
     ws.title = "PENYEBARAN BODY"
@@ -99,15 +105,16 @@ def ke_excel(bulan, mode):
     biru = PatternFill("solid", fgColor="1A5FC8")
     ws.merge_cells("A1:B2")
     ws["A1"] = f"TYPE · {mode} · {bulan}"
-    for c in range(1, 3 + 2 * (n + 1)):
+    for c in range(1, 3 + 2 * (len(hari) + 1)):
         for r in (1, 2):
             cl = ws.cell(r, c)
             cl.fill, cl.font, cl.border = biru, Font(name="Arial", bold=True, color="FFFFFF", size=9), kotak
             cl.alignment = Alignment(horizontal="center", vertical="center")
-    for i in range(1, n + 2):
+    m = len(hari)
+    for i in range(1, m + 2):
         c = 3 + 2 * (i - 1)
         ws.merge_cells(start_row=1, start_column=c, end_row=1, end_column=c + 1)
-        ws.cell(1, c).value = i if i <= n else "TOTAL"
+        ws.cell(1, c).value = hari[i - 1] if i <= m else "TOTAL"
         ws.cell(2, c).value, ws.cell(2, c + 1).value = "PCS", "%"
     r = 3
     for b in blok:
@@ -120,23 +127,23 @@ def ke_excel(bulan, mode):
         for k, nm in enumerate(rows):
             ws.cell(r + k, 2).value = nm
             ws.cell(r + k, 2).font = Font(name="Arial", bold=True, size=9)
-            for i in range(n + 1):
-                v = sum(b["nilai"][nm]) if i == n else b["nilai"][nm][i]
-                pr = sum(per) if i == n else per[i]
+            for i in range(m + 1):
+                v = sum(b["nilai"][nm]) if i == m else b["nilai"][nm][hari[i] - 1]
+                pr = sum(per) if i == m else per[hari[i] - 1]
                 c = 3 + 2 * i
                 ws.cell(r + k, c).value = v if v else 0
                 ws.cell(r + k, c + 1).value = (None if not pr else (1.0 if nm == "PERIKSA" else v / pr))
                 ws.cell(r + k, c + 1).number_format = "0.0%"
                 for cc in (c, c + 1):
-                    ws.cell(r + k, cc).font = Font(name="Arial", size=9, bold=(i == n))
+                    ws.cell(r + k, cc).font = Font(name="Arial", size=11 if i == m else 9, bold=(i == m))
                     ws.cell(r + k, cc).alignment = Alignment(horizontal="right")
         for rr in range(r, r + len(rows)):
-            for cc in range(1, 3 + 2 * (n + 1)):
+            for cc in range(1, 3 + 2 * (m + 1)):
                 ws.cell(rr, cc).border = kotak
         r += len(rows)
     ws.column_dimensions["A"].width = 22
     ws.column_dimensions["B"].width = 12
-    for c in range(3, 3 + 2 * (n + 1)):
+    for c in range(3, 3 + 2 * (m + 1)):
         ws.column_dimensions[L(c)].width = 6.5 if (c - 3) % 2 == 0 else 6.5
     ws.freeze_panes = "C3"
     bio = io.BytesIO()
