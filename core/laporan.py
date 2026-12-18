@@ -70,12 +70,12 @@ def _pcs_bagus(bulan, op100=True):
     """DataFrame[prn, tgl, label, bagus]: jumlah Total SAP per karyawan/hari/label (hasil efektif, tanggal posting)."""
     h = logic.hasil_bulan(bulan)  # label & stok mengikuti Transaction Date (hari kerja)
     if h.empty or "prn" not in h.columns:
-        return pd.DataFrame(columns=["prn", "tgl", "label", "bagus", "proses", "nama", "bagian"])
+        return pd.DataFrame(columns=["prn", "tgl", "label", "bagus", "proses", "nama", "bagian", "bagian_hari"])
     h = h.copy()
     if op100:  # pemakaian label hanya dari OP100 (kolom Lokasi SAP: "QC OP100" / "QCSK OP100")
         h = h[h["op"].astype(str).str.strip() == "100"].copy()
         if h.empty:
-            return pd.DataFrame(columns=["prn", "tgl", "label", "bagus", "proses", "nama", "bagian"])
+            return pd.DataFrame(columns=["prn", "tgl", "label", "bagus", "proses", "nama", "bagian", "bagian_hari"])
     kp = [c for c in h.columns if re.match(r"^SAP \| Afkir \((M|LA|LB|F)\)", str(c).strip())]
     h["_p"] = sum(_angka(h[c]) for c in kp) if kp else 0
     h["_w"] = h["SAP | Warna"] if "SAP | Warna" in h.columns else ""
@@ -93,6 +93,9 @@ def _pcs_bagus(bulan, op100=True):
     info = h.groupby("prn").agg(nama=("nama_sap", "first"), bagian=("grup", lambda x: "QC SK" if (x == "SK").any() else "QC"))
     g["nama"] = g["prn"].map(info["nama"])
     g["bagian"] = g["prn"].map(info["bagian"])
+    # bagian per HARI (bukan per bulan): karyawan yang kadang membantu SK tetap QC pada hari ia bekerja di QC
+    hb = h.groupby(["prn", "tgl"])["grup"].agg(lambda x: "QC SK" if (x == "SK").any() else "QC")
+    g["bagian_hari"] = [hb.get((p_, t_), b_) for p_, t_, b_ in zip(g["prn"], g["tgl"], g["bagian"])]
     return g
 
 
@@ -141,7 +144,7 @@ def tabel(bulan, op100=True, dengan_sap=False):
     ada = {(p, t, lb) for p, t, lb in zip(a["prn"], a["tgl"], a["label"])}
     n_input = len(a)
     baru = []
-    for p, t, lb, nm, bg in zip(b["prn"], b["tgl"], b["label"], b["nama"], b["bagian"]):
+    for p, t, lb, nm, bg in zip(b["prn"], b["tgl"], b["label"], b["nama"], b["bagian_hari"]):
         for nama_lb in pasangan(lb):
             if (p, t, nama_lb) not in ada:
                 ada.add((p, t, nama_lb))
@@ -152,7 +155,8 @@ def tabel(bulan, op100=True, dengan_sap=False):
     # nama & bagian ikut data SAP agar satu karyawan = satu baris
     info = b.drop_duplicates("prn").set_index("prn")
     a["nama"] = [info["nama"].get(p, n) for p, n in zip(a["prn"], a["nama"])]
-    a["bagian"] = [info["bagian"].get(p, g) for p, g in zip(a["prn"], a["bagian"])]
+    # bagian: baris yang diinput foreman mengikuti pabrik input (QC SK hanya bila pabrik = QC SK); baris dari SAP mengikuti bagian hari itu
+    # (sebelumnya mengikuti bagian karyawan sebulan: satu hari kerja di SK memindahkan semua inputnya ke SK)
     peta, pro = {}, {}
     for p, t, lb, v, pr in zip(b["prn"], b["tgl"], b["label"], b["bagus"], b["proses"]):
         for k_ in pasangan(lb):  # SNI = jumlah semua type CW operator itu hari itu; CE7 = CE7 + semua warna

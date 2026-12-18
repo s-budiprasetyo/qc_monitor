@@ -206,13 +206,13 @@ def _dlg_rincian(kode, judul, nama, nilai):
         st.caption(f"Angka di tabel {nilai:,} pcs; selisih terjadi bila angka afkir proses dikoreksi foreman (angka foreman dipakai di tabel) atau pembulatan.".replace(",", "."))
     tp = det.copy()
     tp["tgl"] = [f"{str(x)[8:10]}/{str(x)[5:7]}" for x in tp["tgl"]]
-    kol_ = {"tgl": "TANGGAL", "dept": "DEPT", "type": "TYPE", "pic": "PIC", "pcs": "PCS"}
+    kol_ = {"tgl": "TANGGAL", "dept": "DEPT", "type": "TYPE", "pic": "PIC", "lokasi": "LOKASI", "pcs": "PCS"}
     if dept != "GAB":
         tp = tp.drop(columns=["dept"])
     tp = tp.rename(columns=kol_)
     st.dataframe(tp, hide_index=True, width="stretch", height=min(420, 38 + 35 * len(tp)),
-                 column_config={"PCS": st.column_config.NumberColumn("PCS", format="%d", width=70), "TANGGAL": st.column_config.TextColumn("TANGGAL", width=80)})
-    st.caption("Per tanggal kerja (Transaction Date), per type, dan PIC (karyawan).")
+                 column_config={"PCS": st.column_config.NumberColumn("PCS", format="%d", width=70), "TANGGAL": st.column_config.TextColumn("TANGGAL", width=80), "LOKASI": st.column_config.TextColumn("LOKASI", width=90)})
+    st.caption("Per tanggal kerja (Transaction Date), type, dan PIC. LOKASI: M2.P1 = Meja 2 Pabrik 1, M2.SK = Meja 2 QC SK (dari input foreman); OP105 dst = operasi SAP (.SK = QC SK); SAP = belum ada input foreman.")
 
 
 _tabel_klik(df)

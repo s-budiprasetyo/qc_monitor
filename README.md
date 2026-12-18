@@ -468,3 +468,9 @@ Jadwal Kerja (upload QC/SK + Setting Manual), Absensi, Lembur, tampilan admin ba
 
 ## Tahap 12D
 - Rekapan Pemakaian: tabel jadi interaktif; angka biru di kolom Afkir Proses–Setting CR (mode Lengkap) dan Afkir Proses–Garis (mode Ringkas) bisa diklik → jendela rincian tanggal / type / PIC / pcs (`rekap_pakai.rincian`).
+
+## Tahap 12E
+- Perbaikan pembagian departemen afkir: baris input foreman mengikuti PABRIK input (QC SK hanya bila pabrik = QC SK); baris dari SAP mengikuti bagian pada HARI itu. Sebelumnya karyawan yang sehari saja bekerja di SK membuat seluruh inputnya sebulan masuk SK.
+
+## Tahap 12F
+- Jendela rincian afkir: kolom LOKASI (M2.P1 / M2.SK dari input foreman; OP105 dst dari SAP; "SAP" bila belum ada input).

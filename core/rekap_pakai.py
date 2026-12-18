@@ -377,7 +377,19 @@ def rincian(bulan, dept_pilih, hari, kol, nama):
     hs = set(hari) if hari else None
     out = []
     lb_baris = SNI if nama == SNI else INTERNAL.get(nama, nama)
+    def _lok(pabrik, meja):
+        pb = {"Pabrik 1": "P1", "Pabrik 2": "P2", "QC SK": "SK"}.get(str(pabrik), str(pabrik))
+        return f"M{meja}.{pb}" if str(meja).strip() else pb
     if kol in _LP_KOLOM:
+        raw = data.baca("label_afkir")
+        peta_lok = {}
+        if len(raw):
+            raw = raw[raw["tgl"].astype(str).str[:7] == bulan]
+            for t_, p_, tp_, pb_, mj_ in zip(raw["tgl"], raw["prn"], raw["type"], raw["pabrik"], raw["meja"]):
+                peta_lok.setdefault((str(t_), str(p_), str(tp_)), [])
+                lk_ = _lok(pb_, mj_)
+                if lk_ not in peta_lok[(str(t_), str(p_), str(tp_))]:
+                    peta_lok[(str(t_), str(p_), str(tp_))].append(lk_)
         try:
             lp = laporan.tabel(bulan)
         except Exception:
@@ -390,7 +402,8 @@ def rincian(bulan, dept_pilih, hari, kol, nama):
                 dp = "SK" if r.bagian == "QC SK" else "QC"
                 v = int(getattr(r, _LP_KOLOM[kol]))
                 if dp in dep and v:
-                    out.append({"tgl": r.tgl, "dept": dp, "type": KE_NAMA.get(r.induk or r.label, r.induk or r.label), "pic": r.nama, "pcs": v})
+                    out.append({"tgl": r.tgl, "dept": dp, "type": KE_NAMA.get(r.induk or r.label, r.induk or r.label), "pic": r.nama, "pcs": v,
+                                "lokasi": ", ".join(peta_lok.get((str(r.tgl), str(r.prn), str(r.induk or r.label)), []) or peta_lok.get((str(r.tgl), str(r.prn), str(r.label)), [])) or "SAP"})
     elif kol in OP_AFKIR.values():
         op = {v: k for k, v in OP_AFKIR.items()}[kol]
         h = logic.hasil_bulan(bulan)
@@ -402,8 +415,9 @@ def rincian(bulan, dept_pilih, hari, kol, nama):
             s = s[(s["op"] == op) & (s["dept"].isin(dep)) & (s["aftot"] > 0)]
             for r in s.itertuples():
                 if lb_baris in laporan.pasangan(r.label):
-                    out.append({"tgl": r.tgl, "dept": r.dept, "type": KE_NAMA.get(r.label, r.label), "pic": nm.get(str(r.prn), str(r.prn)), "pcs": int(r.aftot)})
-    d = pd.DataFrame(out, columns=["tgl", "dept", "type", "pic", "pcs"])
+                    out.append({"tgl": r.tgl, "dept": r.dept, "type": KE_NAMA.get(r.label, r.label), "pic": nm.get(str(r.prn), str(r.prn)), "pcs": int(r.aftot),
+                                "lokasi": f"OP{r.op}" + (".SK" if r.dept == "SK" else "")})
+    d = pd.DataFrame(out, columns=["tgl", "dept", "type", "pic", "lokasi", "pcs"])
     if len(d):
-        d = d.groupby(["tgl", "dept", "type", "pic"], as_index=False)["pcs"].sum().sort_values(["tgl", "type", "pic"]).reset_index(drop=True)
+        d = d.groupby(["tgl", "dept", "type", "pic", "lokasi"], as_index=False)["pcs"].sum().sort_values(["tgl", "type", "pic", "lokasi"]).reset_index(drop=True)
     return d
