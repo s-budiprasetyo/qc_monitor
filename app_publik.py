@@ -453,6 +453,7 @@ def _isi_hasil(bln, prn, tgl):
     saved = stok.periksa_meja(prn, tgl)
     auto = stok.meja_otomatis(prn, tgl)
     bagi = stok.bagi_meja(prn, tgl)
+    kep = stok.pakai_keputusan(prn, tgl)  # keputusan Foreman/admin menimpa isian karyawan (sama dengan stok & laporan)
     wajib = tgl >= stok.MULAI_PERIKSA
     tb = label.jenis_tabel()
     hari_lalu = (label.hari_ini() - date.fromisoformat(tgl)).days
@@ -473,6 +474,9 @@ def _isi_hasil(bln, prn, tgl):
             if not lb:
                 cs[0].markdown("<span class='hk-m'>-</span>", unsafe_allow_html=True)
                 cs[1].markdown("<span class='hk-m'>-</span>", unsafe_allow_html=True)
+            elif lb in kep:
+                cs[0].markdown("<span class='hk-v' style='color:#0b3d91'>🔒 ditetapkan Foreman</span>", unsafe_allow_html=True)
+                cs[1].markdown("<div class='hk-s'>" + "<br>".join(html.escape(stok.lok_nama(l_)) + (f": {n_}" if n_ else "") for l_, n_ in kep[lb]) + "</div>", unsafe_allow_html=True)
             elif lb in bagi:
                 cs[0].markdown(f"<span class='hk-v' style='color:#145'>dibagi {len(bagi[lb])} meja</span>", unsafe_allow_html=True)
                 cs[1].markdown("<div class='hk-s'>" + "<br>".join(f"P{p_[-1] if p_.startswith('Pabrik') else p_} · M{m_}: {n_ or 'sisa'}" for p_, m_, n_ in bagi[lb]) + "</div>", unsafe_allow_html=True)
@@ -509,7 +513,7 @@ def _isi_hasil(bln, prn, tgl):
             cs[3].markdown(html.escape(r["warna"]) or "-")
             cs[4].markdown(html.escape(r["forming"]) or "-")
             cs[5].markdown(f"OP{html.escape(r['op'])}")
-            if lb and bisa:
+            if lb and bisa and lb not in kep:
                 with cs[6]:
                     with st.container(key=f"hkl_{i}"):
                         st.button(f"{angka(r['periksa'])} ⋮", key=f"hkb_{prn}_{tgl}_{i}", help="Klik untuk membagi pemakaian label ke beberapa meja",

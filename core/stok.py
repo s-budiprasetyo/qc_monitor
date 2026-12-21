@@ -1633,6 +1633,65 @@ def meja_lain_belum_pindah(prn, tgl, pabrik, meja):
     return [l_ for l_ in dict.fromkeys(pakai) if l_ != sekarang and l_ not in sudah]
 
 
+def pemakaian_meja(pabrik, meja, tgl, label_):
+    """Siapa saja yang memotong stok `label_` di satu meja pada satu hari (pemakaian SAP / pindah meja / afkir), dari ledger yang sama dengan Check Label & laporan.
+    Return list dict(prn, nama, kategori, pcs, shift, putus, bisa_atur): bisa_atur = pemakaian SAP (meja bisa dipindahkan); afkir input foreman hanya bisa diubah di input afkir."""
+    lk = lok(pabrik, str(meja))
+    ev, _t = _ledger_c(hari_ini())
+    agg = {}
+    for e in ev:
+        if e[0] != tgl:
+            continue
+        if e[0] > tgl:
+            break
+        k_ = e[6]
+        if e[3] != lk or e[4] != label_ or not k_ or k_[0] not in ("SAP", "PM_PAKAI", "AFKIR") or int(e[5]) >= 0:
+            continue
+        prn = str(k_[3]) if len(k_) > 3 and k_[3] not in (None, "") else ""
+        nama = k_[1] if len(k_) > 1 else ""
+        sh = "C" if e[1] >= SORE else "B"
+        g = agg.setdefault((k_[0], prn, nama, sh), 0)
+        agg[(k_[0], prn, nama, sh)] = g - int(e[5])
+    pk = data.baca("label_pakaimeja")
+    putus = set()
+    if len(pk):
+        x = pk[(pk["tgl"] == tgl) & (pk["label"] == label_)]
+        putus = set(x["prn"].astype(str))
+    out = []
+    for (kat, prn, nama, sh), n in agg.items():
+        out.append(dict(prn=prn, nama=nama, kategori=kat, pcs=n, shift=sh, putus=prn in putus, bisa_atur=kat in ("SAP", "PM_PAKAI") and bool(prn)))
+    return sorted(out, key=lambda a: (a["shift"], a["nama"], a["kategori"]))
+
+
+def pakai_keputusan(prn, tgl):
+    """Keputusan foreman/admin (label_pakaimeja) untuk satu operator & hari: {label: [(lokasi, jumlah|None)]} — dipakai halaman utama supaya status operator sama dengan stok."""
+    pk = data.baca("label_pakaimeja")
+    out = {}
+    if len(pk):
+        for r in pk[(pk["tgl"] == tgl) & (pk["prn"].astype(str) == str(prn))].itertuples():
+            out.setdefault(r.label, []).append((lok(r.pabrik, str(r.meja)), None if str(r.jumlah).strip() == "" else _int(r.jumlah)))
+    return out
+
+
+def pakai_pindah_sebagian(tgl, prn, label_, dari, ke, n, oleh):
+    """Pindahkan n pcs pemakaian (operator, hari, type) dari meja `dari` ke meja `ke` (boleh sebagian). Return galat atau None."""
+    a = next((x for x in pakai_rinci(prn, tgl) if x["label"] == label_), None)
+    if not a:
+        return "Pemakaian tidak ditemukan."
+    seg = {}
+    for l_, v in a["segmen"]:
+        seg[l_] = seg.get(l_, 0) + v
+    n = _int(n)
+    if dari == ke:
+        return "Meja tujuan sama dengan meja asal."
+    if n <= 0 or n > seg.get(dari, 0):
+        return f"Jumlah harus 1 sampai {seg.get(dari, 0)}."
+    seg[dari] -= n
+    seg[ke] = seg.get(ke, 0) + n
+    daftar = [(l_, v) for l_, v in seg.items() if v > 0]
+    return pakai_bagi(tgl, prn, label_, daftar if len(daftar) > 1 else [(daftar[0][0], None)], oleh)
+
+
 def pakai_rinci(prn, tgl):
     """Rincian pemakaian SAP (OP100) satu karyawan pada satu hari, per type label: [dict(label, tipe, warna, pabrik, forming, op, bagus, pm, segmen, sumber)].
     segmen = [(lokasi, pcs bagus)] meja yang sekarang dipotong (keputusan foreman, alamat input karyawan, atau otomatis sistem);
