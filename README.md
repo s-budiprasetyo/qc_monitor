@@ -488,3 +488,5 @@ Jadwal Kerja (upload QC/SK + Setting Manual), Absensi, Lembur, tampilan admin ba
 - "Pindahkan meja" memindahkan sebagian/seluruh pcs ke meja lain (`stok.pakai_pindah_sebagian` → `label_pakaimeja`). Foreman dan admin boleh. "Kembalikan otomatis" membatalkan.
 - Sinkron otomatis: Check Label, Laporan Stok Label/Telusuri memakai ledger yang sama; halaman utama (`_isi_hasil`) menampilkan "ditetapkan Foreman" + meja hasil keputusan (`stok.pakai_keputusan`).
 - 13C+: tombol "🔒 Kunci di meja ini" / "🔓 Lepas kunci" per operator di panel pemakaian, dan daftar "RIWAYAT PEMINDAHAN / KUNCI PEMAKAIAN" di bawah tabel dengan tombol "↩ Kembalikan" (`stok.pakai_kunci`, `stok.pakai_riwayat`).
+- 13C fix: pemakaian label pasangan (SNI untuk type CW, CE7 untuk label warna) sekarang selalu mengikuti MEJA label induknya (`stok._pasangan_ikut_induk`). Sebelumnya SNI mencari meja sendiri lewat stok sehingga bisa jatuh ke meja lain / "tanpa meja".
+- 13C: panel pemakaian didesain ulang untuk HP: satu kartu per operator (nama, shift, pcs besar, status, pilihan P/Meja/Jumlah satu baris, tombol PINDAHKAN + Kunci/Lepas).

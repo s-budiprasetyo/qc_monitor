@@ -1281,12 +1281,61 @@ def _ledger(sampai, abaikan=None):
             q["proses_c"] += pc_
     ev = [e for e in ev if e[0] >= MULAI]  # catatan uji sebelum tanggal mulai tidak ikut dihitung
     ev, tanpa, auto = _tentukan_meja(ev, list(antri.values()), idx, adj_)
+    ev, tanpa, auto = _pasangan_ikut_induk(ev, tanpa, auto)
     tanpa = pd.DataFrame(tanpa, columns=["tgl", "prn", "nama", "label", "n"])
     tanpa.attrs["auto"] = auto
     ev.sort(key=lambda e: (e[0], e[1]))
     ev = _selesaikan_pm(ev, wkt)
     ev = _sapu_sk(ev)
     return ev, tanpa
+
+
+def _pasangan_ikut_induk(ev, tanpa, auto):
+    """Label pasangan (SNI untuk type CW, CE7 untuk label warna) dipakai bersama label induknya, jadi harus dipotong dari MEJA YANG SAMA dengan induknya.
+    Tanpa ini SNI mencari mejanya sendiri lewat stok dan bisa jatuh ke meja lain (atau 'tanpa meja') padahal CW-nya jelas di meja ini.
+    Per (hari, operator, jenis kejadian, urutan): pcs pasangan dibagi mengikuti sebaran pcs induk per meja."""
+    from core import laporan
+    hitung = lambda e: e[2] == "tambah" and e[6:] and len(e[6]) > 3 and e[6][0] in ("SAP", "PM_PAKAI") or (
+        e[2] == "tambah" and e[6:] and len(e[6]) > 3 and e[6][0] == "AFKIR" and str(e[6][2]).startswith("afkir proses dari SAP"))
+    PAIR = (label.SNI, "CE7")
+    ind = defaultdict(lambda: defaultdict(int))  # (tgl,prn,pair,urut,kat) -> lokasi -> pcs induk
+    adapair = defaultdict(list)
+    for i, e in enumerate(ev):
+        if not hitung(e) or e[5] >= 0:
+            continue
+        lb, tp, pr = e[4], e[0], str(e[6][3])
+        if lb in PAIR:
+            adapair[(tp, pr, lb)].append(i)
+            continue
+        for pl in laporan.pasangan(lb)[1:]:
+            ind[(tp, pr, pl, e[1], "SAP" if e[6][0] == "PM_PAKAI" else e[6][0])][e[3]] += -e[5]
+    ganti, baru = set(), []
+    for (tp, pr, pl), idxs in adapair.items():
+        grup = defaultdict(list)
+        for i in idxs:
+            grup[(ev[i][1], "SAP" if ev[i][6][0] == "PM_PAKAI" else ev[i][6][0])].append(i)
+        for (urut, kat), ii in grup.items():
+            dist = ind.get((tp, pr, pl, urut, kat))
+            tot = sum(-ev[i][5] for i in ii)
+            sd = sum(dist.values()) if dist else 0
+            if not sd or not tot:
+                continue
+            ganti.update(ii)
+            contoh = ev[ii[0]]
+            sisa, lks = tot, sorted(dist, key=lambda l_: -dist[l_])
+            for j, l_ in enumerate(lks):
+                v = sisa if j == len(lks) - 1 else int(round(tot * dist[l_] / sd))
+                v = min(v, sisa)
+                sisa -= v
+                if v:
+                    baru.append((tp, urut, "tambah", l_, pl, -v, contoh[6]))
+    if not ganti:
+        return ev, tanpa, auto
+    dipetakan = {(e[0], str(e[6][3]), e[4]) for e in baru}
+    ev = [e for i, e in enumerate(ev) if i not in ganti] + baru
+    tanpa = [t_ for t_ in tanpa if (t_["tgl"], str(t_["prn"]), t_["label"]) not in dipetakan]
+    auto = [a_ for a_ in auto if (a_["tgl"], str(a_["prn"]), a_["label"]) not in dipetakan or a_["status"] == "putus"]
+    return ev, tanpa, auto
 
 
 def _selesaikan_pm(ev, wkt):
