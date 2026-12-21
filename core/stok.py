@@ -1689,7 +1689,45 @@ def pakai_pindah_sebagian(tgl, prn, label_, dari, ke, n, oleh):
     seg[dari] -= n
     seg[ke] = seg.get(ke, 0) + n
     daftar = [(l_, v) for l_, v in seg.items() if v > 0]
+    g = pakai_bagi(tgl, prn, label_, daftar if len(daftar) > 1 else [(daftar[0][0], None)], oleh)
+    if not g:
+        catat_riwayat("pindah pemakaian dari meja", f"{tgl}|{prn}|{label_}", dari, ke, oleh, tgl)  # asal dicatat supaya muncul di daftar Kembalikan meja asal
+    return g
+
+
+def pakai_kunci(tgl, prn, label_, oleh):
+    """Kunci pemakaian (operator, hari, type) di meja yang sekarang (tanpa memindahkan) supaya tidak bergeser lagi saat data berubah."""
+    a = next((x for x in pakai_rinci(prn, tgl) if x["label"] == label_), None)
+    if not a or not a["segmen"]:
+        return "Pemakaian tidak ditemukan."
+    seg = {}
+    for l_, v in a["segmen"]:
+        seg[l_] = seg.get(l_, 0) + v
+    daftar = list(seg.items())
     return pakai_bagi(tgl, prn, label_, daftar if len(daftar) > 1 else [(daftar[0][0], None)], oleh)
+
+
+def pakai_riwayat(pabrik, meja, tgl):
+    """Keputusan foreman/admin (label_pakaimeja) hari itu yang menyangkut meja ini (sebagai asal maupun tujuan), per (operator, type):
+    list dict(prn, nama, label, segmen[(lokasi, pcs)], oleh, waktu). Dipakai untuk daftar 'Kembalikan'."""
+    pk = data.baca("label_pakaimeja")
+    if pk.empty:
+        return []
+    x = pk[pk["tgl"] == tgl]
+    lk = lok(pabrik, str(meja))
+    nm = logic.peta_nama_prn()
+    asal = set()
+    rw = data.baca("label_riwayat")
+    if len(rw):
+        r_ = rw[(rw["jenis"] == "pindah pemakaian dari meja") & (rw["tgl"] == tgl) & (rw["sebelum"] == lk)]
+        asal = {tuple(str(k_).split("|")[1:3]) for k_ in r_["kunci"]}
+    out = []
+    for (prn, lb), g in x.groupby([x["prn"].astype(str), "label"]):
+        seg = [(lok(r.pabrik, str(r.meja)), None if str(r.jumlah).strip() == "" else _int(r.jumlah)) for r in g.itertuples()]
+        if lk not in [l_ for l_, _n in seg] and (prn, lb) not in asal:
+            continue
+        out.append(dict(prn=prn, nama=nm.get(prn, prn), label=lb, segmen=seg, oleh=str(g["oleh"].iloc[0]), waktu=str(g["waktu"].max())))
+    return sorted(out, key=lambda a: a["waktu"], reverse=True)
 
 
 def pakai_rinci(prn, tgl):

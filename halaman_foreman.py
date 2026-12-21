@@ -1434,6 +1434,25 @@ CSS_PAK = """<style>
 </style>"""
 
 
+def _riwayat_pindah_meja(tgl, pabrik, meja, oleh):
+    """Daftar keputusan (kunci / pindah) hari ini yang menyangkut meja ini, dengan tombol Kembalikan (hapus keputusan -> otomatis lagi)."""
+    daftar = stok.pakai_riwayat(pabrik, meja, tgl)
+    if not daftar:
+        return
+    with st.container(border=True, key="ck_riw_box"):
+        st.markdown(f"**RIWAYAT PEMINDAHAN / KUNCI PEMAKAIAN** · {label_ui.tgl_id(tgl)}")
+        st.caption("Keputusan foreman/admin yang menyangkut meja ini. Kembalikan = hapus keputusan, meja pemakaian ditentukan sistem lagi (stok, laporan, halaman utama ikut kembali).")
+        for i, a in enumerate(daftar):
+            c = st.columns([4.2, 2.4, 1.4], vertical_alignment="center")
+            ket = " + ".join(stok.lok_nama(l_) + (f" {_ang(n_)} pcs" if n_ else "") for l_, n_ in a["segmen"])
+            c[0].markdown(f"**{html.escape(str(a['nama']))}** · {html.escape(a['label'])}<br><span style='font-size:12px;color:#5f6368'>{html.escape(ket)}</span>", unsafe_allow_html=True)
+            c[1].caption(f"oleh {a['oleh']} · {a['waktu']}")
+            if c[2].button("↩ Kembalikan", key=f"ckr_{a['prn']}_{a['label']}_{i}", width="stretch"):
+                stok.pakai_hapus(tgl, a["prn"], a["label"], oleh)
+                st.session_state["ck_toast"] = f"{a['nama']} · {a['label']} dikembalikan ke otomatis."
+                st.rerun(scope="fragment")
+
+
 def _panel_pemakaian(tgl, pabrik, meja, lb, oleh):
     """Rincian siapa memakai label `lb` di meja ini hari ini + pindah meja (sebagian boleh). Semua laporan & halaman utama ikut karena sumbernya satu ledger.
     Streamlit tidak mengizinkan jendela di dalam jendela, jadi ditampilkan sebagai kartu bergaya jendela tepat di bawah tabel."""
@@ -1478,10 +1497,18 @@ def _panel_pemakaian(tgl, pabrik, meja, lb, oleh):
                 else:
                     st.session_state["ck_toast"] = f"{a['nama']}: {int(n)} pcs {lb} dipindahkan ke {stok.lok_nama(tuj)}."
                     st.rerun(scope="fragment")
-            if a["putus"] and st.button("Lepas kunci (kembali otomatis)", key=f"{k}_o"):
-                stok.pakai_hapus(tgl, a["prn"], lb, oleh)
-                st.session_state["ck_toast"] = "Dikembalikan ke otomatis."
-                st.rerun(scope="fragment")
+            if a["putus"]:
+                if st.button("🔓 Lepas kunci (kembali otomatis)", key=f"{k}_o", help="Hapus keputusan foreman: meja kembali ditentukan sistem"):
+                    stok.pakai_hapus(tgl, a["prn"], lb, oleh)
+                    st.session_state["ck_toast"] = "Kunci dilepas, kembali otomatis."
+                    st.rerun(scope="fragment")
+            elif st.button("🔒 Kunci di meja ini", key=f"{k}_l", help="Tetapkan meja ini sebagai keputusan foreman tanpa memindahkan"):
+                g = stok.pakai_kunci(tgl, a["prn"], lb, oleh)
+                if g:
+                    st.error(g)
+                else:
+                    st.session_state["ck_toast"] = f"{a['nama']} · {lb} dikunci di {stok.lok_nama(asal)}."
+                    st.rerun(scope="fragment")
         st.markdown("<div class='pk-f'>Contoh: bila Anda memindahkan seluruh pcs satu operator ke meja lain, pemakaian di meja ini berkurang dan sisa meja tujuan berkurang sebanyak itu. "
                     "Tercatat di riwayat (siapa, kapan). Laporan Stok Label dan halaman utama ikut berubah (tekan ↻ Segarkan data di laporan).</div>", unsafe_allow_html=True)
 
@@ -1527,6 +1554,7 @@ def dlg_check_label():
     hasil, pindah, tekan = _baris_cek("ckf", cur, awal, (pabrik, str(meja)), ring)
     if st.session_state.get("ck_pak"):
         _panel_pemakaian(tgl, pabrik, meja, st.session_state["ck_pak"], oleh)
+    _riwayat_pindah_meja(tgl, pabrik, meja, oleh)
     if tekan:
         t = tekan
         pj = [x for x in pindah if x[0] == t]

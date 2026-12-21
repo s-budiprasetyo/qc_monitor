@@ -487,3 +487,4 @@ Jadwal Kerja (upload QC/SK + Setting Manual), Absensi, Lembur, tampilan admin ba
 - Angka PEMAKAIAN di Check Label Meja (bila tidak nol) bisa diklik: muncul rincian siapa yang memakai (nama, shift, pcs, Otomatis/Dikunci).
 - "Pindahkan meja" memindahkan sebagian/seluruh pcs ke meja lain (`stok.pakai_pindah_sebagian` → `label_pakaimeja`). Foreman dan admin boleh. "Kembalikan otomatis" membatalkan.
 - Sinkron otomatis: Check Label, Laporan Stok Label/Telusuri memakai ledger yang sama; halaman utama (`_isi_hasil`) menampilkan "ditetapkan Foreman" + meja hasil keputusan (`stok.pakai_keputusan`).
+- 13C+: tombol "🔒 Kunci di meja ini" / "🔓 Lepas kunci" per operator di panel pemakaian, dan daftar "RIWAYAT PEMINDAHAN / KUNCI PEMAKAIAN" di bawah tabel dengan tombol "↩ Kembalikan" (`stok.pakai_kunci`, `stok.pakai_riwayat`).
