@@ -1422,15 +1422,27 @@ _NAMA_KAT = {"SAP": "Pemakaian SAP", "PM_PAKAI": "Pemakaian SAP (pindah meja)", 
 
 
 CSS_PAK = """<style>
-.st-key-ck_pak_box{border:0!important;border-radius:14px;box-shadow:0 6px 24px rgba(11,61,145,.22);padding:0!important;overflow:hidden;background:#fff;margin-top:14px}
-.pk-h{background:linear-gradient(90deg,#0b3d91,#1f5fcf);color:#fff;font-weight:800;font-size:15px;padding:14px 18px;margin:0}
-.pk-i{font-size:13px;color:#3c4043;padding:12px 18px 6px}
-.pk-th{background:#eef2fb;color:#3c4a6b;font-weight:800;font-size:11px;letter-spacing:.04em;padding:8px 6px}
-.pk-n{font-weight:800}
-.pk-ch{display:inline-block;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:700}
+.st-key-ck_pak_box{border:0!important;border-radius:14px;box-shadow:0 6px 24px rgba(11,61,145,.22);padding:0 0 4px!important;overflow:hidden;background:#fff;margin-top:14px}
+.st-key-pk_head{background:linear-gradient(90deg,#0b3d91,#1f5fcf);padding:6px 10px 6px 18px;margin:0 0 4px}
+.st-key-pk_head p{color:#fff!important;font-weight:800;font-size:15px;margin:0}
+.st-key-pk_head button{background:transparent!important;border:0!important;color:#fff!important;font-size:18px;min-height:0}
+.st-key-pk_head button p{color:#fff!important}
+.pk-i{font-size:13px;color:#3c4043;padding:8px 18px 8px}
+.pk-th{white-space:nowrap;font-weight:800;font-size:11px;letter-spacing:.04em;color:#3c4a6b}
+.st-key-pk_th{background:#eef2fb;padding:7px 12px}
+.st-key-pk_r0,.st-key-pk_r2,.st-key-pk_r4,.st-key-pk_r6{background:#fff}
+.st-key-pk_r1,.st-key-pk_r3,.st-key-pk_r5{background:#f7f9fd}
+[class*=st-key-pk_r]{padding:2px 12px}
+.pk-n{font-weight:800;font-size:13px;line-height:1.2}
+.st-key-ck_pak_box [data-testid=stHorizontalBlock]{gap:.4rem}
+.st-key-ck_pak_box [data-baseweb=select] div[value]{overflow:visible}
+.pk-ch{display:inline-block;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:700;white-space:nowrap}
 .pk-o{background:#fef3c7;color:#92400e}.pk-d{background:#e6f4ea;color:#137333}
-.pk-f{font-size:12px;color:#5f6368;padding:8px 18px 14px;border-top:1px solid #e6e9f0;margin-top:8px}
-.st-key-ck_pak_box [data-testid=stHorizontalBlock]{padding:0 14px}
+.pk-f{font-size:12px;color:#5f6368;padding:8px 18px 10px;border-top:1px solid #e6e9f0;margin-top:6px}
+.st-key-ck_pak_box [data-baseweb=select]>div{min-height:34px;font-size:13px;padding-left:2px}
+.st-key-ck_pak_box [data-testid=stNumberInput] input{font-size:13px;padding:4px 6px}
+.st-key-ck_pak_box button[kind=primary],.st-key-ck_pak_box button[kind=secondary]{min-height:34px;padding:0 6px}
+.st-key-ck_pak_box button p{font-size:12px;font-weight:800;white-space:nowrap}
 </style>"""
 
 
@@ -1459,58 +1471,62 @@ def _panel_pemakaian(tgl, pabrik, meja, lb, oleh):
     daftar = stok.pemakaian_meja(pabrik, meja, tgl, lb)
     st.markdown(CSS_PAK, unsafe_allow_html=True)
     with st.container(key="ck_pak_box"):
-        c = st.columns([8, 1], vertical_alignment="center")
-        c[0].markdown(f"<div class='pk-h'>PEMAKAIAN · {html.escape(lb)} · {html.escape(pabrik)} · Meja {html.escape(str(meja))} · {label_ui.tgl_id(tgl)}</div>", unsafe_allow_html=True)
-        if c[1].button("✕", key="ck_pak_tutup", help="Tutup"):
-            st.session_state.pop("ck_pak", None)
-            st.rerun(scope="fragment")
+        with st.container(key="pk_head"):
+            c = st.columns([12, 1], vertical_alignment="center")
+            c[0].markdown(f"PEMAKAIAN · {html.escape(lb)} · {html.escape(pabrik)} · Meja {html.escape(str(meja))} · {label_ui.tgl_id(tgl)}")
+            if c[1].button("✕", key="ck_pak_tutup", help="Tutup"):
+                st.session_state.pop("ck_pak", None)
+                st.rerun(scope="fragment")
         if not daftar:
-            st.info("Tidak ada pemakaian pada meja ini lagi (sudah dipindahkan).")
+            st.info("Tidak ada pemakaian pada meja ini lagi (sudah dipindahkan). Lihat riwayat di bawah untuk mengembalikan.")
             return
         tot = sum(a["pcs"] for a in daftar)
         st.markdown(f"<div class='pk-i'>Total <b style='color:#0b3d91'>{_ang(tot)} pcs</b> dari {len(daftar)} operator. Pemakaian SAP tidak membawa nomor meja, jadi mejanya dipilih sistem. "
                     "Ubah di sini bila salah; setelah disimpan, pilihan <b>dikunci</b> dan tidak bergeser lagi.</div>", unsafe_allow_html=True)
+        W = [1.7, 0.5, 0.5, 1.05, 1.35, 1.1, 0.8, 1.4, 1.1]
+        with st.container(key="pk_th"):
+            for w_, t_ in zip(st.columns(W), ("OPERATOR", "SH", "PCS", "STATUS", "PINDAHKAN KE", "", "JML", "", "")):
+                w_.markdown(f"<span class='pk-th'>{t_}</span>", unsafe_allow_html=True)
         asal = stok.lok(pabrik, str(meja))
-        for a in daftar:
-            st.markdown("<div style='border-top:1px solid #e6e9f0;margin:6px 14px 0'></div>", unsafe_allow_html=True)
-            r = st.columns([3, 1, 1.4, 1.6], vertical_alignment="center")
-            r[0].markdown(f"<span class='pk-n'>{html.escape(str(a['nama']))}</span><br><span style='font-size:11px;color:#5f6368'>{_NAMA_KAT.get(a['kategori'], a['kategori'])}</span>", unsafe_allow_html=True)
-            r[1].markdown(f"Shift **{a['shift']}**")
-            r[2].markdown(f"**{_ang(a['pcs'])}** pcs")
-            if not a["bisa_atur"]:
-                r[3].markdown("<span class='pk-ch pk-o'>Afkir</span> ubah lewat input afkir", unsafe_allow_html=True)
-                continue
-            r[3].markdown("<span class='pk-ch pk-d'>🔒 Dikunci</span>" if a["putus"] else "<span class='pk-ch pk-o'>Otomatis</span>", unsafe_allow_html=True)
-            k = f"ckp_{a['prn']}_{lb}_{a['kategori']}"
-            st.caption("PINDAHKAN KE (pabrik · meja · jumlah pcs)")
-            q = st.columns([1.3, 1.3, 1, 1.6], vertical_alignment="center")
-            pl = list(label.PABRIK)
-            pab = q[0].selectbox("Pabrik", pl, index=pl.index(pabrik) if pabrik in pl else 0, key=f"{k}_pb", label_visibility="collapsed")
-            md = label.meja_daftar(pab)
-            mj = q[1].selectbox("Meja", md, index=md.index(str(meja)) if pab == pabrik and str(meja) in md else 0, format_func=lambda m_: f"Meja {m_}", key=f"{k}_mj_{pab}", label_visibility="collapsed")
-            n = q[2].number_input("Pcs", min_value=1, max_value=max(int(a["pcs"]), 1), value=int(a["pcs"]), step=1, key=f"{k}_n", label_visibility="collapsed", help="Jumlah pcs yang dipindahkan")
-            tuj = stok.lok(pab, str(mj))
-            if q[3].button("PINDAHKAN", key=f"{k}_s", type="primary", width="stretch", disabled=tuj == asal):
-                g = stok.pakai_pindah_sebagian(tgl, a["prn"], lb, asal, tuj, n, oleh)
-                if g:
-                    st.error(g)
-                else:
-                    st.session_state["ck_toast"] = f"{a['nama']}: {int(n)} pcs {lb} dipindahkan ke {stok.lok_nama(tuj)}."
-                    st.rerun(scope="fragment")
-            if a["putus"]:
-                if st.button("🔓 Lepas kunci (kembali otomatis)", key=f"{k}_o", help="Hapus keputusan foreman: meja kembali ditentukan sistem"):
-                    stok.pakai_hapus(tgl, a["prn"], lb, oleh)
-                    st.session_state["ck_toast"] = "Kunci dilepas, kembali otomatis."
-                    st.rerun(scope="fragment")
-            elif st.button("🔒 Kunci di meja ini", key=f"{k}_l", help="Tetapkan meja ini sebagai keputusan foreman tanpa memindahkan"):
-                g = stok.pakai_kunci(tgl, a["prn"], lb, oleh)
-                if g:
-                    st.error(g)
-                else:
-                    st.session_state["ck_toast"] = f"{a['nama']} · {lb} dikunci di {stok.lok_nama(asal)}."
-                    st.rerun(scope="fragment")
-        st.markdown("<div class='pk-f'>Contoh: bila Anda memindahkan seluruh pcs satu operator ke meja lain, pemakaian di meja ini berkurang dan sisa meja tujuan berkurang sebanyak itu. "
-                    "Tercatat di riwayat (siapa, kapan). Laporan Stok Label dan halaman utama ikut berubah (tekan ↻ Segarkan data di laporan).</div>", unsafe_allow_html=True)
+        for i, a in enumerate(daftar):
+            with st.container(key=f"pk_r{i % 7}"):
+                r = st.columns(W, vertical_alignment="center")
+                r[0].markdown(f"<span class='pk-n'>{html.escape(str(a['nama']))}</span><br><span style='font-size:11px;color:#5f6368'>{_NAMA_KAT.get(a['kategori'], a['kategori'])}</span>", unsafe_allow_html=True)
+                r[1].markdown(a["shift"])
+                r[2].markdown(f"**{_ang(a['pcs'])}**")
+                if not a["bisa_atur"]:
+                    r[3].markdown("<span class='pk-ch pk-o'>Afkir</span>", unsafe_allow_html=True)
+                    r[4].caption("ubah lewat input afkir")
+                    continue
+                r[3].markdown("<span class='pk-ch pk-d'>🔒 Dikunci</span>" if a["putus"] else "<span class='pk-ch pk-o'>Otomatis</span>", unsafe_allow_html=True)
+                k = f"ckp_{a['prn']}_{lb}_{a['kategori']}"
+                pl = list(label.PABRIK)
+                pab = r[4].selectbox("Pabrik", pl, index=pl.index(pabrik) if pabrik in pl else 0, format_func=lambda p_: p_.replace("Pabrik ", "P"), key=f"{k}_pb", label_visibility="collapsed")
+                md = label.meja_daftar(pab)
+                mj = r[5].selectbox("Meja", md, index=md.index(str(meja)) if pab == pabrik and str(meja) in md else 0, format_func=lambda m_: f"M{m_}", key=f"{k}_mj_{pab}", label_visibility="collapsed")
+                n = r[6].number_input("Pcs", min_value=1, max_value=max(int(a["pcs"]), 1), value=int(a["pcs"]), step=1, key=f"{k}_n", label_visibility="collapsed", help="Jumlah pcs yang dipindahkan")
+                tuj = stok.lok(pab, str(mj))
+                if r[7].button("PINDAHKAN", key=f"{k}_s", type="primary", width="stretch", disabled=tuj == asal):
+                    g = stok.pakai_pindah_sebagian(tgl, a["prn"], lb, asal, tuj, n, oleh)
+                    if g:
+                        st.error(g)
+                    else:
+                        st.session_state["ck_toast"] = f"{a['nama']}: {int(n)} pcs {lb} dipindahkan ke {stok.lok_nama(tuj)}."
+                        st.rerun(scope="fragment")
+                if a["putus"]:
+                    if r[8].button("Lepas kunci", key=f"{k}_o", width="stretch", help="Hapus keputusan foreman: meja kembali ditentukan sistem"):
+                        stok.pakai_hapus(tgl, a["prn"], lb, oleh)
+                        st.session_state["ck_toast"] = "Kunci dilepas, kembali otomatis."
+                        st.rerun(scope="fragment")
+                elif r[8].button("🔒 Kunci", key=f"{k}_l", width="stretch", help="Kunci di meja ini tanpa memindahkan"):
+                    g = stok.pakai_kunci(tgl, a["prn"], lb, oleh)
+                    if g:
+                        st.error(g)
+                    else:
+                        st.session_state["ck_toast"] = f"{a['nama']} · {lb} dikunci di {stok.lok_nama(asal)}."
+                        st.rerun(scope="fragment")
+        st.markdown("<div class='pk-f'>Setelah dipindahkan, pemakaian di meja ini berkurang dan sisa meja tujuan berkurang sebanyak itu. Tercatat di riwayat (siapa, kapan). "
+                    "Laporan Stok &amp; Rekapan ikut berubah (tekan ↻ Segarkan data di laporan).</div>", unsafe_allow_html=True)
 
 
 @st.dialog("CHECK LABEL", width="large", on_dismiss="rerun")
