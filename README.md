@@ -483,6 +483,7 @@ Jadwal Kerja (upload QC/SK + Setting Manual), Absensi, Lembur, tampilan admin ba
 - Penyebaran Body: tanggal tanpa nilai (libur / SAP belum diupdate) disembunyikan (web & Excel), muncul otomatis bila ada nilai; kolom TOTAL lebih tebal dan besar.
 
 ## Tahap 13C — Pemakaian di Check Label bisa diklik
+- (Tampilan kartu bergaya jendela di bawah tabel; Streamlit tidak mengizinkan jendela dalam jendela.)
 - Angka PEMAKAIAN di Check Label Meja (bila tidak nol) bisa diklik: muncul rincian siapa yang memakai (nama, shift, pcs, Otomatis/Dikunci).
 - "Pindahkan meja" memindahkan sebagian/seluruh pcs ke meja lain (`stok.pakai_pindah_sebagian` → `label_pakaimeja`). Foreman dan admin boleh. "Kembalikan otomatis" membatalkan.
 - Sinkron otomatis: Check Label, Laporan Stok Label/Telusuri memakai ledger yang sama; halaman utama (`_isi_hasil`) menampilkan "ditetapkan Foreman" + meja hasil keputusan (`stok.pakai_keputusan`).

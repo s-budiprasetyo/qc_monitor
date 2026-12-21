@@ -1421,59 +1421,69 @@ def _check_foreman(dept, tgl):
 _NAMA_KAT = {"SAP": "Pemakaian SAP", "PM_PAKAI": "Pemakaian SAP (pindah meja)", "AFKIR": "Afkir (input foreman)"}
 
 
+CSS_PAK = """<style>
+.st-key-ck_pak_box{border:0!important;border-radius:14px;box-shadow:0 6px 24px rgba(11,61,145,.22);padding:0!important;overflow:hidden;background:#fff;margin-top:14px}
+.pk-h{background:linear-gradient(90deg,#0b3d91,#1f5fcf);color:#fff;font-weight:800;font-size:15px;padding:14px 18px;margin:0}
+.pk-i{font-size:13px;color:#3c4043;padding:12px 18px 6px}
+.pk-th{background:#eef2fb;color:#3c4a6b;font-weight:800;font-size:11px;letter-spacing:.04em;padding:8px 6px}
+.pk-n{font-weight:800}
+.pk-ch{display:inline-block;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:700}
+.pk-o{background:#fef3c7;color:#92400e}.pk-d{background:#e6f4ea;color:#137333}
+.pk-f{font-size:12px;color:#5f6368;padding:8px 18px 14px;border-top:1px solid #e6e9f0;margin-top:8px}
+.st-key-ck_pak_box [data-testid=stHorizontalBlock]{padding:0 14px}
+</style>"""
+
+
 def _panel_pemakaian(tgl, pabrik, meja, lb, oleh):
-    """Rincian siapa memakai label `lb` di meja ini hari ini + pindah meja (sebagian boleh). Semua laporan & halaman utama ikut karena sumbernya satu ledger."""
+    """Rincian siapa memakai label `lb` di meja ini hari ini + pindah meja (sebagian boleh). Semua laporan & halaman utama ikut karena sumbernya satu ledger.
+    Streamlit tidak mengizinkan jendela di dalam jendela, jadi ditampilkan sebagai kartu bergaya jendela tepat di bawah tabel."""
     daftar = stok.pemakaian_meja(pabrik, meja, tgl, lb)
-    with st.container(border=True, key="ck_pak_box"):
-        c = st.columns([5, 1], vertical_alignment="center")
-        c[0].markdown(f"**PEMAKAIAN {html.escape(lb)}** · {html.escape(pabrik)} · Meja {html.escape(str(meja))} · {label_ui.tgl_id(tgl)}")
+    st.markdown(CSS_PAK, unsafe_allow_html=True)
+    with st.container(key="ck_pak_box"):
+        c = st.columns([8, 1], vertical_alignment="center")
+        c[0].markdown(f"<div class='pk-h'>PEMAKAIAN · {html.escape(lb)} · {html.escape(pabrik)} · Meja {html.escape(str(meja))} · {label_ui.tgl_id(tgl)}</div>", unsafe_allow_html=True)
         if c[1].button("✕", key="ck_pak_tutup", help="Tutup"):
             st.session_state.pop("ck_pak", None)
             st.rerun(scope="fragment")
         if not daftar:
             st.info("Tidak ada pemakaian pada meja ini lagi (sudah dipindahkan).")
             return
-        for i, a in enumerate(daftar):
-            r = st.columns([2.4, 0.7, 0.9, 1.5], vertical_alignment="center")
-            r[0].markdown(f"**{html.escape(str(a['nama']))}**<br><span style='font-size:12px;color:#5f6368'>{_NAMA_KAT.get(a['kategori'], a['kategori'])}</span>", unsafe_allow_html=True)
-            r[1].markdown(f"Shift {a['shift']}")
+        tot = sum(a["pcs"] for a in daftar)
+        st.markdown(f"<div class='pk-i'>Total <b style='color:#0b3d91'>{_ang(tot)} pcs</b> dari {len(daftar)} operator. Pemakaian SAP tidak membawa nomor meja, jadi mejanya dipilih sistem. "
+                    "Ubah di sini bila salah; setelah disimpan, pilihan <b>dikunci</b> dan tidak bergeser lagi.</div>", unsafe_allow_html=True)
+        asal = stok.lok(pabrik, str(meja))
+        for a in daftar:
+            st.markdown("<div style='border-top:1px solid #e6e9f0;margin:6px 14px 0'></div>", unsafe_allow_html=True)
+            r = st.columns([3, 1, 1.4, 1.6], vertical_alignment="center")
+            r[0].markdown(f"<span class='pk-n'>{html.escape(str(a['nama']))}</span><br><span style='font-size:11px;color:#5f6368'>{_NAMA_KAT.get(a['kategori'], a['kategori'])}</span>", unsafe_allow_html=True)
+            r[1].markdown(f"Shift **{a['shift']}**")
             r[2].markdown(f"**{_ang(a['pcs'])}** pcs")
-            if a["bisa_atur"]:
-                r[3].markdown("🔒 Dikunci" if a["putus"] else "Otomatis")
-                k = f"ckp_{a['prn']}_{lb}_{a['kategori']}"
-                if st.session_state.get("ck_pak_ed") == k:
-                    _pak_pindah(tgl, pabrik, meja, lb, a, oleh, k)
-                elif st.button("Pindahkan meja", key=f"{k}_b", width="stretch"):
-                    st.session_state["ck_pak_ed"] = k
+            if not a["bisa_atur"]:
+                r[3].markdown("<span class='pk-ch pk-o'>Afkir</span> ubah lewat input afkir", unsafe_allow_html=True)
+                continue
+            r[3].markdown("<span class='pk-ch pk-d'>🔒 Dikunci</span>" if a["putus"] else "<span class='pk-ch pk-o'>Otomatis</span>", unsafe_allow_html=True)
+            k = f"ckp_{a['prn']}_{lb}_{a['kategori']}"
+            st.caption("PINDAHKAN KE (pabrik · meja · jumlah pcs)")
+            q = st.columns([1.3, 1.3, 1, 1.6], vertical_alignment="center")
+            pl = list(label.PABRIK)
+            pab = q[0].selectbox("Pabrik", pl, index=pl.index(pabrik) if pabrik in pl else 0, key=f"{k}_pb", label_visibility="collapsed")
+            md = label.meja_daftar(pab)
+            mj = q[1].selectbox("Meja", md, index=md.index(str(meja)) if pab == pabrik and str(meja) in md else 0, format_func=lambda m_: f"Meja {m_}", key=f"{k}_mj_{pab}", label_visibility="collapsed")
+            n = q[2].number_input("Pcs", min_value=1, max_value=max(int(a["pcs"]), 1), value=int(a["pcs"]), step=1, key=f"{k}_n", label_visibility="collapsed", help="Jumlah pcs yang dipindahkan")
+            tuj = stok.lok(pab, str(mj))
+            if q[3].button("PINDAHKAN", key=f"{k}_s", type="primary", width="stretch", disabled=tuj == asal):
+                g = stok.pakai_pindah_sebagian(tgl, a["prn"], lb, asal, tuj, n, oleh)
+                if g:
+                    st.error(g)
+                else:
+                    st.session_state["ck_toast"] = f"{a['nama']}: {int(n)} pcs {lb} dipindahkan ke {stok.lok_nama(tuj)}."
                     st.rerun(scope="fragment")
-            else:
-                r[3].caption("ubah lewat input afkir")
-
-
-def _pak_pindah(tgl, pabrik, meja, lb, a, oleh, k):
-    asal = stok.lok(pabrik, str(meja))
-    opsi = [o for o in _ps_opsi() if o != asal]
-    c = st.columns([3, 1.3], vertical_alignment="center")
-    tuj = c[0].selectbox("Pindahkan ke meja", opsi, format_func=stok.lok_nama, key=f"{k}_to")
-    n = c[1].number_input("Pcs", min_value=1, max_value=max(int(a["pcs"]), 1), value=int(a["pcs"]), step=1, key=f"{k}_n")
-    st.caption(f"{stok.lok_nama(asal)} berkurang {int(n)} pcs pemakaian dan {stok.lok_nama(tuj)} bertambah; stok akhir kedua meja, Laporan Stok Label dan status karyawan di halaman utama ikut berubah.")
-    b = st.columns(3)
-    if b[0].button("Simpan", key=f"{k}_s", type="primary", width="stretch"):
-        g = stok.pakai_pindah_sebagian(tgl, a["prn"], lb, asal, tuj, n, oleh)
-        if g:
-            st.error(g)
-        else:
-            st.session_state.pop("ck_pak_ed", None)
-            st.session_state["ck_toast"] = f"{a['nama']}: {int(n)} pcs {lb} dipindahkan ke {stok.lok_nama(tuj)}."
-            st.rerun(scope="fragment")
-    if a["putus"] and b[1].button("Kembalikan otomatis", key=f"{k}_o", width="stretch"):
-        stok.pakai_hapus(tgl, a["prn"], lb, oleh)
-        st.session_state.pop("ck_pak_ed", None)
-        st.session_state["ck_toast"] = "Dikembalikan ke otomatis."
-        st.rerun(scope="fragment")
-    if b[2].button("Batal", key=f"{k}_x", width="stretch"):
-        st.session_state.pop("ck_pak_ed", None)
-        st.rerun(scope="fragment")
+            if a["putus"] and st.button("Lepas kunci (kembali otomatis)", key=f"{k}_o"):
+                stok.pakai_hapus(tgl, a["prn"], lb, oleh)
+                st.session_state["ck_toast"] = "Dikembalikan ke otomatis."
+                st.rerun(scope="fragment")
+        st.markdown("<div class='pk-f'>Contoh: bila Anda memindahkan seluruh pcs satu operator ke meja lain, pemakaian di meja ini berkurang dan sisa meja tujuan berkurang sebanyak itu. "
+                    "Tercatat di riwayat (siapa, kapan). Laporan Stok Label dan halaman utama ikut berubah (tekan ↻ Segarkan data di laporan).</div>", unsafe_allow_html=True)
 
 
 @st.dialog("CHECK LABEL", width="large", on_dismiss="rerun")
