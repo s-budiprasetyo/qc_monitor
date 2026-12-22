@@ -670,13 +670,102 @@ def hitung_jumlah(baru, tanpa, bentrok):
             + (1 if len(label_belum_cache(data.versi())) else 0))
 
 
+def _info_nama_sap(nama_list):
+    """{nama SAP: {baris, kode (Kode Opr), akhir (tanggal terakhir)}} dari hasil kerja 3 bulan terakhir."""
+    out = {}
+    if not nama_list:
+        return out
+    for b in data.daftar_bulan()[-3:]:
+        h = data.baca(f"hasil_{b}")
+        if h.empty:
+            continue
+        kc = "SAP | Kode Opr" if "SAP | Kode Opr" in h.columns else None
+        for n, g in h[h["nama_sap"].isin(nama_list)].groupby("nama_sap"):
+            d = out.setdefault(n, {"baris": 0, "kode": "", "akhir": ""})
+            d["baris"] += len(g)
+            d["akhir"] = max(d["akhir"], str(g["tgl"].max()))
+            if kc and not d["kode"]:
+                d["kode"] = str(g[kc].iloc[0]).split(".")[0]
+    return out
+
+
+def _form_karyawan_baru(n, i, karyawan):
+    """Daftarkan karyawan baru langsung dari notifikasi (sebelumnya hanya bisa lewat upload ulang Data awal)."""
+    c = st.columns(2)
+    prn = c[0].text_input("PRN / Kode karyawan (angka)", key=f"nb_prn_{n}", placeholder="mis. 1125")
+    nama_web = c[1].text_input("Nama pada tampilan web", value=n.title(), key=f"nb_web_{n}")
+    c = st.columns(2)
+    user = c[0].text_input("User (login)", key=f"nb_usr_{n}", placeholder="mis. kerin")
+    pw = c[1].text_input("Password", key=f"nb_pw_{n}", type="password")
+    c = st.columns(2)
+    kode = c[0].text_input("Kode Opr", value=i.get("kode", ""), key=f"nb_kode_{n}")
+    jenis = c[1].selectbox("Jenis pekerjaan", ["OPERATOR", "PERIKSA", "PERBAIKAN", "GERINDA", "TAP/TAD", "FOREMAN"], key=f"nb_jns_{n}")
+    if st.button("DAFTARKAN KARYAWAN BARU", type="primary", key=f"nb_ok_{n}"):
+        prn, user = prn.strip(), user.strip()
+        salah = None
+        if not prn.isdigit():
+            salah = "PRN harus angka."
+        elif prn in set(karyawan["prn"].astype(str)):
+            salah = f"PRN {prn} sudah dipakai karyawan lain."
+        elif not nama_web.strip():
+            salah = "Nama tampilan web wajib diisi."
+        elif user and user in set(karyawan["user"].astype(str)):
+            salah = f"User {user} sudah dipakai."
+        if salah:
+            st.error(salah)
+        else:
+            baru = pd.DataFrame([{"prn": prn, "nama_web": parsers.norm(nama_web), "nama_sap": n, "user": user,
+                                  "pass_hash": parsers.hash_pw(pw) if pw else "", "kode_opr": kode.strip(),
+                                  "jenis": "" if jenis == "OPERATOR" else jenis, "tipe": ""}])
+            data.tulis("karyawan", pd.concat([karyawan, baru], ignore_index=True))
+            st.session_state["lonceng_pesan"] = f"{nama_web.strip()} (PRN {prn}) terdaftar. Hasil kerjanya sekarang ikut dihitung; verifikasi tampil/tidak di menu Verifikasi."
+            st.rerun()
+
+
+def _form_pasangkan(n, alias, karyawan, by_nama):
+    """Nama SAP ini tulisan lain dari karyawan yang SUDAH ada. Tanpa pilihan awal (agar tidak tertukar) dan ada peringatan bila orangnya masih punya nama SAP sendiri."""
+    saran = difflib.get_close_matches(n, list(by_nama), n=5, cutoff=0.6)
+    opsi = saran + [x for x in sorted(by_nama) if x not in saran]
+    pilih = st.selectbox("Pasangkan dengan karyawan", opsi, index=None, placeholder="Pilih karyawan…", key=f"p_{n}")
+    ok = bool(pilih)
+    if pilih:
+        pr = by_nama[pilih]
+        aktif = _info_nama_sap([pilih]).get(pilih)
+        if aktif:
+            st.warning(f"**{pilih}** masih punya hasil kerja sendiri di file SAP ({aktif['baris']} baris, terakhir {aktif['akhir']}). "
+                       f"Bila dipasangkan, hasil kerja **{n}** DIGABUNG ke orang itu. Kalau {n} orang berbeda, pilih **Karyawan baru**.")
+            ok = st.checkbox(f"Ya, {n} memang orang yang sama dengan {pilih}", key=f"pc_{n}")
+    if st.button("Pasangkan", key=f"a_{n}", disabled=not ok):
+        data.tulis("alias", pd.concat([alias, pd.DataFrame([{"nama_sap": n, "prn": by_nama[pilih]}])], ignore_index=True))
+        st.rerun()
+
+
+def _kelola_pasangan():
+    """Daftar pasangan nama SAP -> karyawan yang pernah dibuat; bisa dihapus bila keliru."""
+    alias, karyawan = data.baca("alias"), data.baca("karyawan")
+    if alias.empty:
+        return
+    nm = dict(zip(karyawan["prn"], karyawan["nama_web"]))
+    with st.expander(f"Pasangan nama SAP yang sudah dibuat ({len(alias)})"):
+        st.caption("Nama SAP di kiri dihitung sebagai karyawan di kanan. Hapus bila pasangannya keliru; nama SAP itu muncul lagi di notifikasi untuk didaftarkan/dipasangkan ulang.")
+        for j, r in enumerate(alias.itertuples()):
+            c = st.columns([5, 1.4], vertical_alignment="center")
+            c[0].markdown(f"{r.nama_sap} → **{nm.get(r.prn, r.prn)}**")
+            if c[1].button("Hapus", key=f"al_h_{j}"):
+                data.tulis("alias", alias.drop(alias.index[j]).reset_index(drop=True))
+                st.rerun()
+
+
 @st.dialog("PUSAT NOTIFIKASI", width="large")
 def dlg_lonceng(baru, tanpa, bentrok):
     kontrol_jendela("lonceng")
     kepala("lonceng", "PUSAT NOTIFIKASI")
     karyawan, alias = data.baca("karyawan"), data.baca("alias")
+    if st.session_state.get("lonceng_pesan"):
+        st.success(st.session_state.pop("lonceng_pesan"))
     if not hitung_jumlah(baru, tanpa, bentrok):
         st.success("Tidak ada masalah.")
+        _kelola_pasangan()
         return
     pending = logic.belum_diverifikasi()
     if pending:
@@ -686,19 +775,23 @@ def dlg_lonceng(baru, tanpa, bentrok):
             st.rerun()
         st.divider()
     by_nama = dict(zip(karyawan["nama_sap"], karyawan["prn"]))
+    info_baru = _info_nama_sap(baru)
     for n in baru:
-        st.markdown(f"**Nama SAP belum cocok:** {n}")
-        saran = difflib.get_close_matches(n, list(by_nama), n=3, cutoff=0.4) or sorted(by_nama)
-        pilih = st.selectbox("Pasangkan dengan", saran, key=f"p_{n}")
-        a, b = st.columns(2)
-        if a.button("Pasangkan", key=f"a_{n}"):
-            data.tulis("alias", pd.concat([alias, pd.DataFrame([{"nama_sap": n, "prn": by_nama[pilih]}])],
-                                          ignore_index=True))
-            st.rerun()
-        if b.button("Abaikan", key=f"b_{n}"):
-            ab = data.baca("abaikan")
-            data.tulis("abaikan", pd.concat([ab, pd.DataFrame([{"nama_sap": n}])], ignore_index=True))
-            st.rerun()
+        i = info_baru.get(n, {})
+        st.markdown(f"**Nama SAP belum terdaftar:** {n}")
+        st.caption(f"{i.get('baris', 0)} baris di file SAP · Kode Opr {i.get('kode', '-')} · terakhir {i.get('akhir', '-')}. "
+                   "Selama belum didaftarkan/dipasangkan, hasil kerjanya TIDAK ikut dihitung (monitor, stok, laporan).")
+        aksi = st.radio("Pilih tindakan", ["Karyawan baru (daftarkan)", "Nama lain dari karyawan yang sudah ada", "Abaikan nama ini"],
+                        key=f"ak_{n}", index=None, label_visibility="collapsed")
+        if aksi and aksi.startswith("Karyawan baru"):
+            _form_karyawan_baru(n, i, karyawan)
+        elif aksi and aksi.startswith("Nama lain"):
+            _form_pasangkan(n, alias, karyawan, by_nama)
+        elif aksi:
+            if st.button("Abaikan", key=f"b_{n}"):
+                ab = data.baca("abaikan")
+                data.tulis("abaikan", pd.concat([ab, pd.DataFrame([{"nama_sap": n}])], ignore_index=True))
+                st.rerun()
         st.divider()
     if len(tanpa):
         st.markdown("**Target belum ada** (tidak ikut dihitung). Pilih tindakan tiap baris lalu klik TERAPKAN. "
@@ -762,6 +855,7 @@ def dlg_lonceng(baru, tanpa, bentrok):
             st.session_state["bel_buka"] = True
             st.rerun()
         st.divider()
+    _kelola_pasangan()
     if bentrok:
         st.markdown(f"**Hasil kerja tidak sesuai jadwal atau absensi ({len(bentrok)} kasus).** Dicocokkan dengan "
                     "*hari kerja sebenarnya* (Transaction Date). Bila tanggal posting berbeda, pilih apakah hasilnya "

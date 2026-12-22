@@ -490,3 +490,8 @@ Jadwal Kerja (upload QC/SK + Setting Manual), Absensi, Lembur, tampilan admin ba
 - 13C+: tombol "🔒 Kunci di meja ini" / "🔓 Lepas kunci" per operator di panel pemakaian, dan daftar "RIWAYAT PEMINDAHAN / KUNCI PEMAKAIAN" di bawah tabel dengan tombol "↩ Kembalikan" (`stok.pakai_kunci`, `stok.pakai_riwayat`).
 - 13C fix: pemakaian label pasangan (SNI untuk type CW, CE7 untuk label warna) sekarang selalu mengikuti MEJA label induknya (`stok._pasangan_ikut_induk`). Sebelumnya SNI mencari meja sendiri lewat stok sehingga bisa jatuh ke meja lain / "tanpa meja".
 - 13C: panel pemakaian didesain ulang untuk HP: satu kartu per operator (nama, shift, pcs besar, status, pilihan P/Meja/Jumlah satu baris, tombol PINDAHKAN + Kunci/Lepas).
+
+## Tahap 13D — Nama SAP baru
+- Lonceng (Pusat Notifikasi) untuk "Nama SAP belum terdaftar": pilih tindakan **Karyawan baru (daftarkan)** (form PRN, nama web, user, password, Kode Opr terisi dari SAP, jenis) / **Nama lain dari karyawan yang sudah ada** / **Abaikan**. Tidak ada pilihan awal lagi (dulu otomatis memilih karyawan terdekat).
+- Pasangan ke karyawan yang masih punya nama SAP sendiri diberi peringatan + wajib centang konfirmasi.
+- Bagian "Pasangan nama SAP yang sudah dibuat": daftar alias dengan tombol Hapus (untuk memperbaiki pasangan yang keliru).
