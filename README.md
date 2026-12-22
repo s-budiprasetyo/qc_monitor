@@ -506,3 +506,4 @@ Jadwal Kerja (upload QC/SK + Setting Manual), Absensi, Lembur, tampilan admin ba
 
 ## Tahap 13G
 - Afkir Label → Karyawan → SEMUA jenis (Kotor, Lengket, Garis, Proses, Total): dua blok dalam satu halaman, "LAPORAN LABEL AFKIR PROSES (TYPE)" (tanpa SNI) dan "(SNI)". Baris per (bagian, karyawan): orang yang mengafkirkan di QC dan di SK tampil di kedua kelompok. Hanya yang punya afkir tampil. Klik angka → rincian (`_rinci_proses`), Unduh Excel berisi dua blok dalam satu sheet. Tab/tampilan lain tidak berubah.
+- 13G: urutan karyawan blok SNI sama dengan blok TYPE (acuan type utama).

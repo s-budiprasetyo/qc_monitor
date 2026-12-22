@@ -224,7 +224,7 @@ if KARY:
     utama = _type_utama(bulan)
     NAMA_JN = pil.upper().replace("LABEL ", "")
     blok_data = []
-    for judul, mask, urut, wk in (("TYPE", d["label"] != "SNI", utama, "kt_grid_p_type"), ("SNI", d["label"] == "SNI", None, "kt_grid_p_sni")):
+    for judul, mask, urut, wk in (("TYPE", d["label"] != "SNI", utama, "kt_grid_p_type"), ("SNI", d["label"] == "SNI", utama, "kt_grid_p_sni")):
         x = d[mask]
         if x.empty:
             st.markdown(f"<div style='margin:14px 0 4px;font-weight:800;font-size:15px;color:#0b3d91'>LAPORAN LABEL AFKIR {NAMA_JN} ({judul})</div>", unsafe_allow_html=True)
