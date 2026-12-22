@@ -495,3 +495,6 @@ Jadwal Kerja (upload QC/SK + Setting Manual), Absensi, Lembur, tampilan admin ba
 - Lonceng (Pusat Notifikasi) untuk "Nama SAP belum terdaftar": pilih tindakan **Karyawan baru (daftarkan)** (form PRN, nama web, user, password, Kode Opr terisi dari SAP, jenis) / **Nama lain dari karyawan yang sudah ada** / **Abaikan**. Tidak ada pilihan awal lagi (dulu otomatis memilih karyawan terdekat).
 - Pasangan ke karyawan yang masih punya nama SAP sendiri diberi peringatan + wajib centang konfirmasi.
 - Bagian "Pasangan nama SAP yang sudah dibuat": daftar alias dengan tombol Hapus (untuk memperbaiki pasangan yang keliru).
+
+## Tahap 13E
+- Perbaikan bug 13C: `_pasangan_ikut_induk` memindahkan SEMUA pemakaian CE7 satu operator ke meja label warna (HBE) saat CE7 juga dipakai sebagai label sendiri (warna putih). Sekarang pasangan hanya diikutkan ke induk bila jumlahnya persis sama dengan jumlah induk (kasus SNI dan CE7 murni pasangan); selain itu tidak disentuh sehingga keputusan foreman tetap berlaku.

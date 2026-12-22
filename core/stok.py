@@ -1318,8 +1318,8 @@ def _pasangan_ikut_induk(ev, tanpa, auto):
             dist = ind.get((tp, pr, pl, urut, kat))
             tot = sum(-ev[i][5] for i in ii)
             sd = sum(dist.values()) if dist else 0
-            if not sd or not tot:
-                continue
+            if not sd or not tot or sd != tot:
+                continue  # hanya bila pasangan MURNI hasil induknya (SNI = jumlah type CW). CE7 yang juga label sendiri (warna putih) bercampur: jangan disentuh
             ganti.update(ii)
             contoh = ev[ii[0]]
             sisa, lks = tot, sorted(dist, key=lambda l_: -dist[l_])
