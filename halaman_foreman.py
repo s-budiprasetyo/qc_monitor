@@ -556,7 +556,7 @@ def _upload_bkb(oleh):
         if galat:
             st.error(galat)
             return
-        b0 = bkb.bulan_dari_nama(f.name) or label.hari_ini()[:7]
+        b0 = bkb.bulan_dari_nama(f.name) or stok.hari_ini()[:7]
         c = st.columns(2)
         th = int(c[0].number_input("Tahun", 2024, 2100, int(b0[:4]), key="bkb_th"))
         bl = int(c[1].number_input("Bulan", 1, 12, int(b0[5:]), key="bkb_bl"))

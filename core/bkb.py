@@ -21,8 +21,8 @@ def bulan_dari_nama(nama):
     for i, b in enumerate(_BULAN):
         if b in s:
             m = re.search(r"(20\d\d)", s)
-            if m:
-                return f"{m.group(1)}-{i + 1:02d}"
+            th = m.group(1) if m else str(stok.hari_ini())[:4]  # nama file tanpa tahun ("12. DESEMBER.xlsx"): pakai tahun berjalan (bisa diubah di form)
+            return f"{th}-{i + 1:02d}"
     return None
 
 

@@ -502,3 +502,4 @@ Jadwal Kerja (upload QC/SK + Setting Manual), Absensi, Lembur, tampilan admin ba
 ## Tahap 13F
 - Tab INPUT LABEL (halaman karyawan/foreman): di bawah "Sudah diinput pada tanggal ini" ada **RIWAYAT MEJA … PADA TANGGAL INI (semua orang)**: label masuk dari Foreman, pindah masuk/keluar (asal/tujuan meja), koreksi, jam dan shift; pemakaian SAP & afkir dilipat di expander (`label_ui._riwayat_meja`, `stok.kejadian_meja` kini punya `jam`).
 - 13F: upload BKB tahan file Excel yang punya validasi data (dropdown) rusak ("expected MultiCellRange"): validasi dibuang otomatis lalu file dibaca ulang (`bkb._tanpa_validasi`).
+- 13F: nama file BKB tanpa tahun ("12. DESEMBER.xlsx") kini terbaca (bulan dari nama, tahun berjalan; bisa diubah di form). Sebelumnya error `label.hari_ini()[:7]` (TypeError) di `_upload_bkb`; diganti `stok.hari_ini()[:7]`.
