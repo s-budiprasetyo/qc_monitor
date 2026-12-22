@@ -40,13 +40,42 @@ def petakan(nama, ada):
     return None
 
 
+def _tanpa_validasi(f):
+    """Salinan xlsx tanpa <dataValidations> / <conditionalFormatting> (aturan tampilan Excel yang tidak berpengaruh pada angka)."""
+    import io
+    import re
+    import zipfile
+    if hasattr(f, "seek"):
+        f.seek(0)
+        isi = f.read()
+    else:
+        with open(f, "rb") as fh:
+            isi = fh.read()
+    out = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(isi)) as zi, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zo:
+        for it in zi.infolist():
+            d = zi.read(it.filename)
+            if it.filename.startswith("xl/worksheets/") and it.filename.endswith(".xml"):
+                t = d.decode("utf-8", "ignore")
+                t = re.sub(r"<dataValidations\b.*?</dataValidations>", "", t, flags=re.S)
+                t = re.sub(r"<dataValidations\b[^>]*/>", "", t)
+                d = t.encode("utf-8")
+            zo.writestr(it, d)
+    out.seek(0)
+    return out
+
+
 def baca(f):
     """f = file/stream xlsx. Return (hasil, tak_dikenal, galat). hasil = {dept: {type_app: {hari: jumlah}}}; tak_dikenal = {nama: total}."""
     import openpyxl
     try:
         wb = openpyxl.load_workbook(f, data_only=True, read_only=False)
     except Exception as e:
-        return {}, {}, f"File tidak bisa dibuka: {e}"
+        # Excel kadang menyimpan aturan validasi data (dropdown) yang rusak sehingga openpyxl gagal membuka ("expected MultiCellRange"). Validasi tidak dipakai: buang lalu coba lagi.
+        try:
+            wb = openpyxl.load_workbook(_tanpa_validasi(f), data_only=True, read_only=False)
+        except Exception:
+            return {}, {}, f"File tidak bisa dibuka: {e}"
     ada = set(stok.semua_label())
     hasil, asing = {}, {}
     for dept, (sh, kn) in _BLOK.items():
