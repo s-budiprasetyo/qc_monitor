@@ -397,6 +397,37 @@ def form_terima(prn, nama, tgl, oleh, adm=False, kp="lt"):
                 st.toast("Perpindahan label tersimpan.", icon="✅")
                 st.rerun()  # rerun penuh = jendela menutup
     _daftar_terima(prn, tgl, oleh, adm, kp)
+    _riwayat_meja(pabrik, meja, tgl)
+
+
+def _riwayat_meja(pabrik, meja, tgl):
+    """Riwayat lengkap meja ini pada tanggal ini (semua orang): label masuk dari Foreman / meja lain, keluar, koreksi, lalu (dilipat) pemakaian."""
+    if not (pabrik and meja):
+        return
+    try:
+        ev = stok.kejadian_meja(pabrik, str(meja), tgl)
+    except Exception:
+        return
+    gerak = [e for e in ev if e["grup"] != "SAP" and e["grup"] != "AFKIR" and e["jumlah"]]
+    st.markdown(f"<div class='ls-lbl'>RIWAYAT {label.nama_meja(pabrik, meja).upper()} PADA TANGGAL INI (semua orang)</div>", unsafe_allow_html=True)
+    if not gerak:
+        st.caption("Belum ada label masuk atau keluar di meja ini pada tanggal ini.")
+
+    def baris(daftar):
+        for e in daftar:
+            c = st.columns([1.0, 3.2, 1.2, 1.1, 2.2], vertical_alignment="center")
+            c[0].caption(f"{e.get('jam', '')[:5]} Sh {e['shift']}".strip())
+            teks = stok._KAT_TEKS.get(e["kategori"], e["kategori"] or e["grup"])
+            c[1].markdown(f"<span style='font-size:13px'>{html.escape(str(teks))}</span><br><span style='font-size:11px;color:#5f6368'>{html.escape(str(e['info'] or ''))}</span>", unsafe_allow_html=True)
+            c[2].write(f"**{e['label']}**")
+            n = int(e["jumlah"])
+            c[3].markdown(f"<b style='color:{'#137333' if n > 0 else '#b3261e'}'>{n:+,}</b>".replace(",", "."), unsafe_allow_html=True)
+            c[4].caption(str(e["nama"] or ""))
+    baris(gerak)
+    pakai = [e for e in ev if e["grup"] in ("SAP", "AFKIR") and e["jumlah"]]
+    if pakai:
+        with st.expander(f"Pemakaian SAP & afkir di meja ini ({len(pakai)} kejadian)"):
+            baris(pakai)
 
 
 def _daftar_terima(prn, tgl, oleh, adm, kp):

@@ -2092,6 +2092,7 @@ def kejadian_meja(pabrik, meja, tgl):
             break
         if tg == tgl and lk2 == lk:
             kat, nama, info = (list(k[0][:3]) + ["", "", ""])[:3] if k else ("", "", "")
+            jam = str(k[0][3]) if k and len(k[0]) > 3 and re.match(r"^\d{2}:\d{2}", str(k[0][3])) else ""
             sh = "C" if o >= SORE else "B"
             if jenis == "reset":
                 for kk in [kk for kk in sal if kk[0] == lk and sal[kk]]:
@@ -2099,7 +2100,7 @@ def kejadian_meja(pabrik, meja, tgl):
             elif lb:
                 dv = (v - sal.get((lk2, lb), 0)) if jenis == "set" else v
                 sal_baru = v if jenis == "set" else sal.get((lk2, lb), 0) + v
-                out.append(dict(shift=sh, label=lb, grup=_GRUP.get(kat, "KOREKSI"), kategori=kat, nama=nama, info=info, jumlah=dv, saldo=sal_baru))
+                out.append(dict(shift=sh, label=lb, grup=_GRUP.get(kat, "KOREKSI"), kategori=kat, nama=nama, info=info, jumlah=dv, saldo=sal_baru, jam=jam))
         _terap(sal, jenis, lk2, lb, v)
     return out
 

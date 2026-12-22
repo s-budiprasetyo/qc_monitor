@@ -498,3 +498,6 @@ Jadwal Kerja (upload QC/SK + Setting Manual), Absensi, Lembur, tampilan admin ba
 
 ## Tahap 13E
 - Perbaikan bug 13C: `_pasangan_ikut_induk` memindahkan SEMUA pemakaian CE7 satu operator ke meja label warna (HBE) saat CE7 juga dipakai sebagai label sendiri (warna putih). Sekarang pasangan hanya diikutkan ke induk bila jumlahnya persis sama dengan jumlah induk (kasus SNI dan CE7 murni pasangan); selain itu tidak disentuh sehingga keputusan foreman tetap berlaku.
+
+## Tahap 13F
+- Tab INPUT LABEL (halaman karyawan/foreman): di bawah "Sudah diinput pada tanggal ini" ada **RIWAYAT MEJA … PADA TANGGAL INI (semua orang)**: label masuk dari Foreman, pindah masuk/keluar (asal/tujuan meja), koreksi, jam dan shift; pemakaian SAP & afkir dilipat di expander (`label_ui._riwayat_meja`, `stok.kejadian_meja` kini punya `jam`).
