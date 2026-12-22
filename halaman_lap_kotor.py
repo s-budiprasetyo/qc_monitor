@@ -80,6 +80,179 @@ if df.empty or int(df[kol].sum()) == 0:
 d = df[df[kol] > 0]
 jml = calendar.monthrange(int(bulan[:4]), int(bulan[5:]))[1]
 KARY = LIHAT == "Karyawan"
+
+
+NAMA_BAGIAN = {"QC": "QC", "QC SK": "SK"}
+
+
+def _susun_blok(x, urut_tipe):
+    """x = baris afkir (kolom proses > 0). Satu baris per (bagian, karyawan): orang yang punya afkir di QC dan di SK muncul di kedua kelompok."""
+    x = x.assign(prn=x["prn"].astype(str))
+    g = x.groupby(["bagian", "prn", "nama"], as_index=False)[kol].sum()
+    g["_b"] = g["bagian"].map(lambda b_: URUT_BAGIAN.index(b_) if b_ in URUT_BAGIAN else len(URUT_BAGIAN))
+    if urut_tipe is not None:
+        g["_t"] = g["prn"].map(lambda p_: urut_tipe.get(p_, "~"))
+        g = g.sort_values(["_b", "_t", "nama"])
+    else:
+        g = g.sort_values(["_b", kol, "nama"], ascending=[True, False, True])
+    pv = x.pivot_table(index=["bagian", "prn"], columns="tgl", values=kol, aggfunc="sum", fill_value=0)
+    kunci, nama, a = [], [], {}
+    hari_ = [f"{bulan}-{i:02d}" for i in range(1, jml + 1)]
+    for b_ in [b_ for b_ in dict.fromkeys(g["bagian"].tolist() if len(g) else []) if True]:
+        gb = g[g["bagian"] == b_]
+        isi = []
+        for r in gb.itertuples():
+            k_ = f"{b_}|{r.prn}"
+            a[k_] = [int(pv.loc[(b_, r.prn)].get(t, 0)) for t in hari_]
+            kunci.append(k_)
+            nama.append(r.nama)
+            isi.append(k_)
+        k_ = f"SUB|{b_}"
+        a[k_] = [sum(a[i_][j] for i_ in isi) for j in range(jml)]
+        kunci.append(k_)
+        nama.append(f"TOTAL {NAMA_BAGIAN.get(b_, b_)}")
+    sub = [k_ for k_ in kunci if k_.startswith("SUB|")]
+    a["TOTAL"] = [sum(a[k_][j] for k_ in sub) for j in range(jml)]
+    kunci.append("TOTAL")
+    nama.append("TOTAL")
+    ang = pd.DataFrame({str(i + 1): [a[k_][i] for k_ in kunci] for i in range(jml)}, index=kunci)
+    ang["TOTAL"] = ang.sum(axis=1)
+    return kunci, nama, ang
+
+
+def _grid_blok(judul, kunci, nama, ang, kunci_widget):
+    st.markdown(f"<div style='margin:14px 0 4px;font-weight:800;font-size:15px;color:#0b3d91;letter-spacing:.02em'>{judul}</div>", unsafe_allow_html=True)
+    tam = ang.map(lambda v: "" if v == 0 else _f(v))
+    tam.insert(0, "KARYAWAN", nama)
+
+    def gaya(x):
+        g_ = pd.DataFrame("", index=x.index, columns=x.columns)
+        g_["KARYAWAN"] = "font-weight:800;color:#0b3d91"
+        g_["TOTAL"] = "font-weight:800;background-color:#eef4ff"
+        for i_, k_ in enumerate(kunci):
+            if k_ == "TOTAL" or k_.startswith("SUB|"):
+                g_.iloc[i_, :] = "font-weight:800;background-color:#eef4ff"
+        return g_
+    return st.dataframe(tam.style.apply(gaya, axis=None), hide_index=True, width="stretch", height=min(48 + 35 * len(tam), 560),
+                        on_select="rerun", selection_mode="single-cell", key=kunci_widget,
+                        column_config={"KARYAWAN": st.column_config.TextColumn("KARYAWAN", pinned=True, width="medium"),
+                                       **{str(i): st.column_config.TextColumn(str(i), alignment="right", width=52) for i in range(1, jml + 1)},
+                                       "TOTAL": st.column_config.TextColumn("TOTAL", alignment="right", width="small")})
+
+
+@st.dialog("RINCIAN AFKIR LABEL", width="large")
+def _rinci_proses(blok, kn, tg, nama):
+    sub = d[d["label"] == "SNI"] if blok == "SNI" else d[d["label"] != "SNI"]
+    sub = sub.assign(prn=sub["prn"].astype(str))
+    if kn.startswith("SUB|"):
+        sub = sub[sub["bagian"] == kn[4:]]
+        nm = f"Semua karyawan {NAMA_BAGIAN.get(kn[4:], kn[4:])}"
+    elif kn == "TOTAL":
+        nm = "Semua karyawan"
+    else:
+        b_, pr_ = kn.split("|", 1)
+        sub = sub[(sub["bagian"] == b_) & (sub["prn"] == pr_)]
+        nm = f"{nama} · {NAMA_BAGIAN.get(b_, b_)}"
+    judul = f"{nm} · " + (f"{tg[8:]}-{tg[5:7]}-{tg[:4]}" if tg else f"{NAMA_BULAN[int(bulan[5:])]} {bulan[:4]}")
+    st.markdown(f"<div style='font-size:1.25rem;font-weight:800;color:#0b3d91'>{judul}</div><div style='color:#5b7399'>{pil} ({'SNI' if blok == 'SNI' else 'type'}) · {pab}</div>", unsafe_allow_html=True)
+    if tg:
+        sub = sub[sub["tgl"] == tg]
+    if kol == "total":
+        j = pd.DataFrame({"JENIS AFKIR": [NJ[k] for k in NJ], "PCS": [int(sub[k].sum()) for k in NJ]})
+        j = j[j["PCS"] > 0]
+        j.loc[len(j)] = ["TOTAL", int(j["PCS"].sum())]
+        st.dataframe(j.assign(PCS=j["PCS"].map(_f)), hide_index=True, width="stretch", column_config={"PCS": st.column_config.TextColumn("PCS", alignment="right")})
+        st.caption("Untuk rincian per type, pilih jenis afkirnya (Label Kotor / Lengket / Garis / Proses).")
+        return
+    grup = ["label"] + (["nama", "bagian"] if kn == "TOTAL" or kn.startswith("SUB|") else []) + (["tgl"] if not tg else [])
+    g = sub.groupby(grup)[kol].sum().reset_index()
+    g = g[g[kol] > 0].sort_values(kol, ascending=False).rename(columns={"label": "TYPE", "nama": "KARYAWAN", "bagian": "BAGIAN", "tgl": "TANGGAL", kol: "PCS"})
+    if "TANGGAL" in g:
+        g["TANGGAL"] = g["TANGGAL"].str[8:] + "-" + g["TANGGAL"].str[5:7]
+    tot = int(g["PCS"].sum())
+    g["PCS"] = g["PCS"].map(_f)
+    st.dataframe(g, hide_index=True, width="stretch", height=min(62 + 36 * len(g), 480),
+                 column_config={"PCS": st.column_config.TextColumn("PCS", alignment="right", width="small")})
+    st.caption(f"Total {_f(tot)} pcs ({len(g)} baris).")
+
+
+def _excel_proses(blok_data):
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Afkir per karyawan"
+    kolom = ["KARYAWAN"] + [str(i) for i in range(1, jml + 1)] + ["TOTAL"]
+    biru, abu = PatternFill("solid", fgColor="1A5FC8"), PatternFill("solid", fgColor="EEF4FF")
+    _t = Side(style="thin")
+    baris = 0
+    for judul, kunci, nama, ang in blok_data:
+        baris += 1
+        ws.append([f"LAPORAN LABEL AFKIR {pil.upper().replace('LABEL ', '')} ({judul})\nBULAN {NAMA_BULAN[int(bulan[5:])].upper()} {bulan[:4]}" + ("" if str(pab).lower() == "gabungan" else f" · {pab.upper()}")])
+        ws.merge_cells(start_row=baris, start_column=1, end_row=baris, end_column=len(kolom))
+        ws.cell(baris, 1).font = Font(name="Calibri", size=18)
+        ws.cell(baris, 1).alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+        ws.row_dimensions[baris].height = 52
+        for c in range(1, len(kolom) + 1):
+            ws.cell(baris, c).border = Border(left=_t if c == 1 else None, right=_t if c == len(kolom) else None, top=_t, bottom=_t)
+        ws.append(kolom)
+        baris += 1
+        for c in ws[baris]:
+            c.font, c.fill, c.alignment = Font(bold=True, color="FFFFFF", name="Arial"), biru, Alignment(horizontal="center")
+        for k_, n_ in zip(kunci, nama):
+            ws.append([n_] + [None if int(ang.loc[k_, c]) == 0 else int(ang.loc[k_, c]) for c in kolom[1:]])
+            baris += 1
+            tebal = k_ == "TOTAL" or k_.startswith("SUB|")
+            for c in ws[baris]:
+                c.font = Font(bold=tebal or c.column == 1 or c.column == len(kolom), name="Arial")
+                if tebal or c.column == len(kolom):
+                    c.fill = abu
+                if c.column > 1:
+                    c.alignment = Alignment(horizontal="right")
+        ws.append([])
+        baris += 1
+    ws.column_dimensions["A"].width = 30
+    for i in range(2, len(kolom) + 1):
+        ws.column_dimensions[ws.cell(2, i).column_letter].width = 7 if i < len(kolom) else 9
+    ws.freeze_panes = "B1"
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+if KARY:
+    utama = _type_utama(bulan)
+    NAMA_JN = pil.upper().replace("LABEL ", "")
+    blok_data = []
+    for judul, mask, urut, wk in (("TYPE", d["label"] != "SNI", utama, "kt_grid_p_type"), ("SNI", d["label"] == "SNI", None, "kt_grid_p_sni")):
+        x = d[mask]
+        if x.empty:
+            st.markdown(f"<div style='margin:14px 0 4px;font-weight:800;font-size:15px;color:#0b3d91'>LAPORAN LABEL AFKIR {NAMA_JN} ({judul})</div>", unsafe_allow_html=True)
+            st.info(f"Tidak ada afkir {pil.lower()} " + ("label type" if judul == "TYPE" else "label SNI") + " pada pilihan ini.")
+            continue
+        kunci, nama, ang = _susun_blok(x, urut)
+        blok_data.append((judul, kunci, nama, ang))
+        ev_ = _grid_blok(f"LAPORAN LABEL AFKIR {NAMA_JN} ({judul})", kunci, nama, ang, wk)
+        sel_ = (ev_.selection.cells if ev_ and ev_.selection else None) or []
+        if sel_:
+            bar, nm = sel_[0]
+            if nm != "KARYAWAN" and bar is not None and int(bar) < len(kunci) and int(ang.loc[kunci[int(bar)], nm]) > 0:
+                kn = kunci[int(bar)]
+                tg = None if nm == "TOTAL" else f"{bulan}-{int(nm):02d}"
+                tanda = (bulan, pab, judul, kn, tg)
+                if st.session_state.get("kt_buka_p") != tanda:
+                    st.session_state["kt_buka_p"] = tanda
+                    _rinci_proses(judul, kn, tg, nama[int(bar)])
+                elif st.button("🔍 Buka rincian pilihan ini", key=f"kt_lagi_{judul}"):
+                    _rinci_proses(judul, kn, tg, nama[int(bar)])
+    st.caption("Kolom = tanggal kerja. Angka bisa diklik. Urutan: QC dulu lalu SK; karyawan yang mengafkirkan di QC dan di SK tampil di kedua kelompok. "
+               "Afkir proses: bila foreman sudah menginput/memperbaiki datanya, yang tampil angka dari foreman; bila belum, diambil dari SAP (M + LA + LB + F, OP100). "
+               + ("Pada tabel Total, rincian menampilkan jenis afkirnya. " if kol == "total" else "") + "Label SNI dipisah di blok bawah. Karyawan tanpa alamat meja tidak masuk tabel Pabrik 1/2/SK, hanya Gabungan.")
+    if blok_data:
+        st.download_button("⬇ Unduh Excel", _excel_proses(blok_data), file_name=f"afkir_label_karyawan_{kol}_{pab}_{bulan}.xlsx",
+                           mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    st.stop()
+
 if not KARY:
     tipe = sorted(d["label"].unique(), key=lambda x: (str(x) == "SNI", str(x)))
     kunci, nama_baris, judul_kol = list(tipe), list(tipe), "TYPE"
