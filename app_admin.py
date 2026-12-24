@@ -1161,7 +1161,7 @@ def halaman_admin():
                     st.error(str(e))
     with st.expander("Jenis label (tambah / ubah / unggah Excel)"):
         kelola_jenis_label()
-    with st.expander("Level TAP (Proyek 4): upload Budomari & saldo awal"):
+    with st.expander("Level TAP: upload Budomari & saldo awal"):
         try:  # bagian baru dibungkus: galat di sini tidak boleh mengganggu halaman admin
             from core import leveltap_ui
             leveltap_ui.admin()

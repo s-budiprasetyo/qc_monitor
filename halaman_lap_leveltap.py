@@ -41,7 +41,7 @@ st.markdown("<div class='lt-judul'>LAPORAN LEVEL TAP</div><div class='lt-sub'>Ca
 
 ba = L.bulan_tampil()
 if not ba:
-    st.info("Saldo awal Level TAP belum diisi. Admin: halaman Upload Admin → bagian Level TAP (Proyek 4) → Saldo awal.")
+    st.info("Saldo awal Level TAP belum diisi. Admin: halaman Upload Admin → bagian Level TAP → Saldo awal.")
     st.stop()
 now_b = f"{hari_ini.year}-{hari_ini.month:02d}"
 daftar, b_ = [], ba
@@ -174,48 +174,46 @@ if buka:
 
 
 def _excel():
-    from openpyxl import Workbook
-    from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
-    wb = Workbook(); ws = wb.active; ws.title = "REPORT TAP"
-    tipis = Side(style="thin"); bd = Border(left=tipis, right=tipis, top=tipis, bottom=tipis)
-    ws["A1"] = "PT. SURYA PERTIWI NUSANTARA"; ws["A3"] = "CATATAN HASIL  TES  AIR  PANAS  ( TAP )"; ws["A5"] = f"BULAN : {NM.upper()} {bulan[:4]}"
-    ws["A8"] = "DEPARTEMEN : QUALITY  CONTROL - PB. 1 & 2"
-    for c_, v_ in zip("ABCDEFGHI", ["TYPE", "MINGGU", "RENCANA", "KIRIM", "RENCANA", "HASIL", "AFKIR", "LEVEL", "KETERANGAN"]):
-        ws[f"{c_}9"] = v_
-    for c_, v_ in zip("CDEF", ["BAGUS", "GUDANG", "TAP", "TAP"]):
-        ws[f"{c_}10"] = v_
-    for r_ in (9, 10):
-        for c_ in range(1, 10):
-            x = ws.cell(r_, c_); x.font = Font(bold=True, color="FFFFFF", name="Arial"); x.fill = PatternFill("solid", fgColor="1F4E79")
-            x.alignment = Alignment(horizontal="center", vertical="center"); x.border = bd
-    for c_ in "ABGHI":
-        ws.merge_cells(f"{c_}9:{c_}10")
-    r_ = 11
-    for t in L.TYPES:
-        d = baris[t]; la = d["lalu"]
-        ws.cell(r_, 1, t); ws.merge_cells(start_row=r_, start_column=1, end_row=r_ + 5, end_column=1)
-        ws.cell(r_, 1).alignment = Alignment(horizontal="left", vertical="center", indent=1); ws.cell(r_, 1).font = Font(bold=True, name="Arial")
-        for c_, v_ in zip(range(2, 9), ["Bln. LALU", *la]):
-            ws.cell(r_, c_, v_)
+    """Excel meniru sheet REPORT TAP buatan manual (template_report_tap.xlsx: kop, tanda tangan, format, lebar kolom). Hanya nilai, tanpa rumus."""
+    import copy, os
+    from openpyxl import load_workbook
+    from openpyxl.styles import Alignment
+    wb = load_workbook(os.path.join(os.path.dirname(os.path.abspath(__file__)), "template_report_tap.xlsx"))
+    ws = wb["REPORT TAP"]
+    ws["A5"] = f"BULAN : {NM.upper()} {bulan[:4]}"
+    ws["H2"] = f"Gresik, 1 {NM} {bulan[:4]}"
+    ada = [ws.cell(11 + 7 * i, 1).value.strip() for i in range(14)]
+    urut = list(ada)
+    for t in L.TYPES:  # type di luar template ditambah di bawah hanya bila ada angkanya
+        d = baris[t]
+        if t not in ada and any(d["lalu"][:5]) or t not in ada and any(d["total"][:5]) or t not in ada and any(w_["rb"] or w_["kg"] or w_["rt"] or w_["ht"] or w_["af"] for w_ in d["minggu"]):
+            urut.append(t)
+    for n, t in enumerate(urut):
+        r0 = 11 + 7 * n
+        if n >= 14:  # salin gaya blok terakhir template
+            for k in range(7):
+                for c_ in range(1, 12):
+                    a, b = ws.cell(102 + k, c_), ws.cell(r0 + k, c_)
+                    b._style = copy.copy(a._style)
+                ws.row_dimensions[r0 + k].height = ws.row_dimensions[102 + k].height
+            ws.merge_cells(start_row=r0, start_column=1, end_row=r0 + 5, end_column=1)
+            ws.merge_cells(start_row=r0 + 6, start_column=1, end_row=r0 + 6, end_column=2)
+            ws.cell(r0 + 6, 1, "    TOTAL")
+            ws.print_area = f"A1:K{r0 + 7}"
+        d = baris[t]
+        ws.cell(r0, 1, t)
+        for c_, v_ in zip(range(3, 9), d["lalu"]):
+            ws.cell(r0, c_, v_)
+        ws.cell(r0, 2, "Bln. LALU")
         for i, w in enumerate(d["minggu"]):
-            ws.cell(r_ + 1 + i, 2, L.ROMAWI[i])
-            if not w["kosong"]:
-                for c_, v_ in zip(range(3, 9), [w["rb"], w["kg"], w["rt"], w["ht"], w["af"], w["level"]]):
-                    ws.cell(r_ + 1 + i, c_, v_)
-                ws.cell(r_ + 1 + i, 9, w["ket"])
-        ws.cell(r_ + 6, 1, "TOTAL"); ws.merge_cells(start_row=r_ + 6, start_column=1, end_row=r_ + 6, end_column=2)
+            r_ = r0 + 1 + i
+            ws.cell(r_, 2, L.ROMAWI[i])
+            for c_, v_ in zip(range(3, 9), [w["rb"], w["kg"], w["rt"], w["ht"], w["af"], w["level"]]):
+                ws.cell(r_, c_, v_)
+            x = ws.cell(r_, 9, w["ket"] or None)
+            x.number_format = "General"; x.alignment = Alignment(horizontal="left", vertical="center", shrink_to_fit=True)
         for c_, v_ in zip(range(3, 9), d["total"]):
-            ws.cell(r_ + 6, c_, v_)
-        for rr in range(r_, r_ + 7):
-            for cc in range(1, 10):
-                ws.cell(rr, cc).border = bd
-                if cc > 1 and ws.cell(rr, cc).alignment.horizontal is None:
-                    ws.cell(rr, cc).alignment = Alignment(horizontal="center" if cc in (2, 8) else "right")
-        for cc in range(1, 10):
-            ws.cell(r_ + 6, cc).font = Font(bold=True, name="Arial")
-        r_ += 7
-    for c_, w_ in zip("ABCDEFGHI", [14, 11, 10, 10, 10, 10, 8, 8, 40]):
-        ws.column_dimensions[c_].width = w_
+            ws.cell(r0 + 6, c_, v_)
     out = io.BytesIO(); wb.save(out)
     return out.getvalue()
 

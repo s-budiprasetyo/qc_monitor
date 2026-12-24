@@ -283,6 +283,9 @@ def _budomari(bulan):
 
 
 # ---------------------------------------------------------------- level harian
+_BLN = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"]
+
+
 def _harian_type(df_t, awal, akhir, acc, terakhir):
     """Jalankan aturan per hari untuk satu type dari tanggal awal..akhir. Return (daftar hari, acc, terakhir).
     df_t: baris SAP OP120 type itu (kolom tgl, total, afkir_e)."""
@@ -313,7 +316,11 @@ def _harian_type(df_t, awal, akhir, acc, terakhir):
             else:
                 acc += tot
             terakhir = d
-        hari.append(dict(tgl=d, total=int(tot), afkir_e=int(e), ada=ada, acc=int(acc), level=level_dari(acc), ket=ket))
+        lv1 = level_dari(acc)
+        ket = ""
+        if lv1 != lv0:
+            ket = f"{'Naik' if lv1 > lv0 else 'Turun'} Level {lv1} per tanggal {d.day} {_BLN[d.month - 1]} {d.year}"
+        hari.append(dict(tgl=d, total=int(tot), afkir_e=int(e), ada=ada, acc=int(acc), level=lv1, ket=ket))
         d += timedelta(days=1)
     return hari, acc, terakhir
 
@@ -381,7 +388,7 @@ def laporan(bulan):
                     ming.append(dict(rb=0, kg=0, rt=0, ht=0, af=0, level=ming[-1]["level"] if ming else lv_lalu[t], kosong=True, ket="")); continue
                 s_ = dt[(dt["tgl"] >= date(y, m, a)) & (dt["tgl"] <= date(y, m, z))]
                 rb, kg = bud.get((t, i + 1), (0, 0))
-                ket = "; ".join(f"{k['tgl'].day}/{k['tgl'].month}: {k['ket']}" for k in (hh[date(y, m, dd)] for dd in range(a, z + 1)) if k["ket"])
+                ket = "; ".join(k["ket"] for k in (hh[date(y, m, dd)] for dd in range(a, z + 1)) if k["ket"])
                 ming.append(dict(rb=rb, kg=kg, rt=int(s_["periksa"].sum()), ht=int(s_["total"].sum()), af=int(s_["afkir_e"].sum()),
                                  level=hh[date(y, m, z)]["level"], acc=hh[date(y, m, z)]["acc"], kosong=False, ket=ket))
             tot = [sum(x[k] for x in ming) for k in ("rb", "kg", "rt", "ht", "af")]

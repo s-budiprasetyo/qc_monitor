@@ -529,3 +529,8 @@ Jadwal Kerja (upload QC/SK + Setting Manual), Absensi, Lembur, tampilan admin ba
 - Masalah: SAP April–September tidak ada di aplikasi produksi, padahal rantai level mulai April. Solusi: bagian admin Level TAP → "2. Riwayat SAP OP120": upload file SAP (Catatan Periksa); disimpan **hanya baris Lokasi QC OP120** (jumlah per hari per type: periksa, total, afkir E) di tabel baru `tap_riwayat`. **Tidak menyentuh `hasil_*`** (upload SAP biasa akan menimpa semua baris tanggal itu, jangan dipakai untuk file ini).
 - Sumber per bulan: `hasil_YYYY-MM` bila bulan itu ada dan punya baris QC OP120; kalau tidak, `tap_riwayat`.
 - Aktivitas terakhir di isian saldo awal terisi otomatis dari riwayat (bila belum diisi).
+
+## Tahap 14D
+- Judul menu "Laporan Penyebaran Body" dan "Laporan Level TAP" tanpa tulisan Proyek 3/4.
+- Kolom Keterangan Level TAP kini berisi perubahan level saja: "Naik Level 3 per tanggal 2 Desember 2026" / "Turun Level 1 per tanggal 5 Desember 2026" (juga di dialog riwayat level).
+- Excel unduhan Level TAP kini memakai template `template_report_tap.xlsx` (sheet REPORT TAP buatan manual: kop, kotak tanda tangan, font, lebar kolom, print area A1:K109). Hanya nilai, tanpa rumus. Type LW523NJ/LW647CJ (tidak ada di format manual) hanya ditambahkan di bawah bila ada angkanya.
