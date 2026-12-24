@@ -1161,6 +1161,12 @@ def halaman_admin():
                     st.error(str(e))
     with st.expander("Jenis label (tambah / ubah / unggah Excel)"):
         kelola_jenis_label()
+    with st.expander("Level TAP (Proyek 4): upload Budomari & saldo awal"):
+        try:  # bagian baru dibungkus: galat di sini tidak boleh mengganggu halaman admin
+            from core import leveltap_ui
+            leveltap_ui.admin()
+        except Exception as e_lt:
+            st.error(f"Bagian Level TAP tidak bisa dimuat: {e_lt}")
     if data.pakai_google_sheet() and buku:
         with st.expander("Rapikan Sheet utama (pindahkan data bulan ke file bulanannya)"):
             st.caption("Alat ini AMAN: langkah Salin tidak menghapus apa pun; langkah Hapus hanya menghapus tab di Sheet utama yang "

@@ -18,8 +18,9 @@ halaman = st.navigation(
         st.Page("halaman_lap_stok.py", title="Stok Label", icon=":material/inventory_2:", url_path="stok"),
         st.Page("halaman_lap_pakai.py", title="Rekapan Pemakaian", icon=":material/summarize:", url_path="pemakaian"),
     ],
-     "PENYEBARAN BODY": [
-        st.Page("halaman_lap_penyebaran.py", title="Penyebaran Body OP100", icon=":material/stacked_bar_chart:", url_path="penyebaran"),
+     "LAPORAN HARIAN": [
+        st.Page("halaman_lap_penyebaran.py", title="Laporan Penyebaran Body (Proyek 3)", icon=":material/stacked_bar_chart:", url_path="penyebaran"),
+        st.Page("halaman_lap_leveltap.py", title="Laporan Level TAP (Proyek 4)", icon=":material/thermostat:", url_path="leveltap"),
     ]},
     position="top",
 )

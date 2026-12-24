@@ -507,3 +507,20 @@ Jadwal Kerja (upload QC/SK + Setting Manual), Absensi, Lembur, tampilan admin ba
 ## Tahap 13G
 - Afkir Label → Karyawan → SEMUA jenis (Kotor, Lengket, Garis, Proses, Total): dua blok dalam satu halaman, "LAPORAN LABEL AFKIR PROSES (TYPE)" (tanpa SNI) dan "(SNI)". Baris per (bagian, karyawan): orang yang mengafkirkan di QC dan di SK tampil di kedua kelompok. Hanya yang punya afkir tampil. Klik angka → rincian (`_rinci_proses`), Unduh Excel berisi dua blok dalam satu sheet. Tab/tampilan lain tidak berubah.
 - 13G: urutan karyawan blok SNI sama dengan blok TYPE (acuan type utama).
+
+## Tahap 13H + Tahap 14 — Proyek 4: Laporan Level TAP
+- **13H (pengaman):** `tes_snapshot.py` — `python tes_snapshot.py simpan` sebelum perubahan, `python tes_snapshot.py cek` sesudahnya (hasil kerja, pcs bagus per label, tabel laporan, stok per meja, tabel label). Hasil Tahap 14: **TIDAK ADA PERBEDAAN** pada data uji.
+- **Menu:** grup "PENYEBARAN BODY" diganti **LAPORAN HARIAN**: Laporan Penyebaran Body (Proyek 3, halaman tidak berubah) + **Laporan Level TAP (Proyek 4)** (`halaman_lap_leveltap.py`, url `/leveltap`).
+- **File baru:** `core/leveltap.py` (hitung), `core/leveltap_ui.py` (bagian admin), `halaman_lap_leveltap.py`, `tes_snapshot.py`. File lama yang diubah hanya `app_laporan.py` (menu) dan `app_admin.py` (satu expander "Level TAP", dibungkus try). `core/store.py` TIDAK diubah: tabel baru `tap_budomari`, `tap_saldo` didaftarkan dari `core/leveltap.py`.
+- **Sumber:** SAP `hasil_YYYY-MM` lokasi `QC OP120` saja (Posting Date): Rencana TAP = Total Periksa, Hasil TAP = Total, Afkir = Afkir (E) Retak Air Panas. Rencana Bagus / Kirim Gudang = upload Budomari (M1-RA..M5-RA kolom S dan T).
+- **Level:** 0-199 L1, 200-499 L2, 500-999 L3, 1000-1999 L4, 2000+ L5; akumulasi kolom Total. Afkir E 1-4: turun satu level (akumulasi = batas bawah, bagus hari itu tidak ditambah); afkir E >= 5/hari: L1/0; 14 hari berturut-turut tanpa baris OP120 pada type itu: L1/0 (lintas bulan). Afkir jenis lain tidak mengubah level.
+- **Titik awal:** Oktober 2026, saldo awal diisi sekali di halaman admin (Upload Admin → Level TAP). Bulan berikutnya otomatis (Bln. LALU = TOTAL bulan lalu).
+- **Minggu:** sama dengan laporan pemakaian label (Sabtu–Jumat); sisa hari di luar minggu ke-5 (mis. 31 Okt) digabung ke minggu V.
+- **Klik:** angka Afkir → rincian Afkir E (tanggal, shift, type, PIC, pcs) + tabel selisih (jenis afkir lain); level TOTAL → riwayat harian. Ada cadangan lewat pilihan Type/Minggu.
+- **Uji:** dibandingkan dengan REPORT TAP Oktober & November (196 baris): beda hanya L38V1 Rencana Bagus Okt minggu III (koreksi manual lama), LW230J (reset 14 hari) dan LW247CJ Nov minggu IV (afkir N tidak menurunkan level) — sesuai keputusan.
+
+## Tahap 14B — rantai level mulai 1 April 2026
+- Rantai level kini dimulai **1 April 2026** (setelah libur Lebaran semua type reset 30 Maret). Saldo 1 April: L568V3 16, LW230J 15, LW240CJ 38, LW540J 12, lainnya 0 (file LEVEL TAP April26). Level, akumulasi, afkir E dan reset 14 hari berjalan otomatis dari SAP Apr–Sep.
+- Laporan tetap mulai ditampilkan **Oktober 2026** (`bulan_tampil`). Bln. LALU Oktober (Rencana Bagus, Kirim Gudang, Rencana TAP, Hasil TAP, Afkir) = isian "Bln.LALU" di halaman admin; levelnya dari rantai.
+- Status 1 Oktober hasil hitungan: L38V1 127, LW211CJ 141, LW236CJ 136, LW240CJ 174, LW247CJ 200 (L2), LW540J 78, lainnya 0 — sama dengan saldo awal Oktober di Excel kecuali LW230J (Excel 622, aplikasi 0) dan LW540J (Excel 291, aplikasi 78) karena aturan 14 hari.
+- Tabel `tap_saldo` mendapat kolom `bulan_tampil`. Snapshot 13H: tidak ada perbedaan.
