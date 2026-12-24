@@ -18,6 +18,8 @@ _store.KOLOM.setdefault("tap_budomari", ["bulan", "minggu", "periode", "type", "
 _store.KOLOM.setdefault("tap_saldo", ["type", "bulan_awal", "saldo", "aktivitas_terakhir", "lalu_rencana_bagus", "lalu_kirim_gudang",
                                       "lalu_rencana_tap", "lalu_hasil_tap", "lalu_afkir", "oleh", "waktu", "bulan_tampil"])
 
+_store.KOLOM.setdefault("tap_riwayat", ["tgl", "type", "periksa", "total", "afkir_e", "file", "waktu"])  # riwayat SAP QC OP120 per hari per type (untuk bulan yang tidak ada di hasil_)
+
 TYPES = ["L38V1", "L521V1A", "L521V3", "L529V1", "L568V3", "LW211CJ", "LW230J", "LW236CJ", "LW240CJ", "LW246J", "LW247CJ",
          "LW248JT1", "LW523NJ", "LW540J", "LW642CJ", "LW647CJ"]
 AMBANG = [(0, 1), (200, 2), (500, 3), (1000, 4), (2000, 5)]
@@ -80,15 +82,31 @@ def _angka(s):
 
 
 # ---------------------------------------------------------------- data SAP (QC OP120)
-def sap_op120(bulan):
-    """DataFrame baris SAP QC OP120 pada bulan Posting Date itu: tgl(date), type, shift, nama, periksa, total, afkir_e, dan kolom afkir lain."""
-    h = _data().baca(f"hasil_{bulan}")
+def _dari_riwayat(bulan):
+    """Bulan yang tidak punya data hasil_ OP120: pakai riwayat SAP OP120 (tabel tap_riwayat, diupload admin khusus Level TAP)."""
+    r = _data().baca("tap_riwayat")
     kos = pd.DataFrame(columns=["tgl", "type", "shift", "nama", "periksa", "total", "afkir_e"])
-    if h.empty or "lokasi" not in h.columns:
+    if r.empty:
         return kos
+    r = r[r["tgl"].astype(str).str[:7] == bulan]
+    if r.empty:
+        return kos
+    return pd.DataFrame({"tgl": pd.to_datetime(r["tgl"], errors="coerce").dt.date, "type": r["type"].astype(str).str.strip().str.upper(), "shift": "",
+                         "nama": "(riwayat SAP)", "periksa": _angka(r["periksa"]), "total": _angka(r["total"]), "afkir_e": _angka(r["afkir_e"])}).dropna(subset=["tgl"]).reset_index(drop=True)
+
+
+def sap_op120(bulan):
+    """DataFrame baris SAP QC OP120 pada bulan Posting Date itu: tgl(date), type, shift, nama, periksa, total, afkir_e, dan kolom afkir lain.
+    Sumber: hasil_YYYY-MM bila bulan itu ada di aplikasi dan punya baris QC OP120; bila tidak, riwayat SAP OP120 (tap_riwayat)."""
+    kos = pd.DataFrame(columns=["tgl", "type", "shift", "nama", "periksa", "total", "afkir_e"])
+    if bulan not in set(_data().daftar_bulan()):
+        return _dari_riwayat(bulan)
+    h = _data().baca(f"hasil_{bulan}")
+    if h.empty or "lokasi" not in h.columns:
+        return _dari_riwayat(bulan)
     h = h[h["lokasi"].astype(str).str.strip().str.upper() == "QC OP120"].copy()
     if h.empty:
-        return kos
+        return _dari_riwayat(bulan)
     g = lambda c: _angka(h[c]) if c in h.columns else pd.Series(0, index=h.index)
     out = pd.DataFrame({
         "tgl": pd.to_datetime(h["tgl"], errors="coerce").dt.date,
@@ -106,11 +124,9 @@ def sap_op120(bulan):
 
 
 def sap_rentang(bulan_awal, bulan_akhir):
-    ada = set(_data().daftar_bulan())
     b, bagian = bulan_awal, []
     while b <= bulan_akhir:
-        if b in ada:
-            bagian.append(sap_op120(b))
+        bagian.append(sap_op120(b))
         b = bulan_sesudah(b)
     bagian = [x for x in bagian if len(x)]
     return pd.concat(bagian, ignore_index=True) if bagian else sap_op120("0000-00")
@@ -118,14 +134,54 @@ def sap_rentang(bulan_awal, bulan_akhir):
 
 def aktivitas_terakhir_sap(sebelum_bulan, bulan_mundur=8):
     """{type: tanggal terakhir ada baris QC OP120} pada bulan-bulan sebelum 'sebelum_bulan' (dari data SAP di aplikasi)."""
-    ada, b, out = set(_data().daftar_bulan()), sebelum_bulan, {}
+    b, out = sebelum_bulan, {}
     for _ in range(bulan_mundur):
         b = bulan_seb(b)
-        if b in ada:
-            d = sap_op120(b)
-            for t, g in d.groupby("type"):
-                out[t] = max(out.get(t, g["tgl"].max()), g["tgl"].max())
+        d = sap_op120(b)
+        for t, g in d.groupby("type"):
+            out[t] = max(out.get(t, g["tgl"].max()), g["tgl"].max())
     return out
+
+
+def baca_riwayat_sap(file):
+    """File SAP (Catatan Periksa) -> (DataFrame[tgl,type,periksa,total,afkir_e] per hari per type, catatan). Hanya Lokasi 'QC OP120' (Posting Date).
+    Dipakai untuk bulan yang datanya tidak ada di aplikasi; TIDAK menyentuh data hasil kerja."""
+    df = pd.read_excel(file)
+    perlu = ["Posting Date", "Type", "Lokasi", "Total Periksa", "Total", KOL_E]
+    hilang = [c for c in perlu if c not in df.columns]
+    if hilang:
+        raise ValueError("Kolom tidak ditemukan di file SAP: " + ", ".join(hilang))
+    catatan = []
+    kunci = [c for c in df.columns if c != "No."]
+    n0 = len(df)
+    df = df[df["Posting Date"].notna()].drop_duplicates(subset=kunci)
+    if len(df) < n0:
+        catatan.append(f"{n0 - len(df)} baris kosong/kembar dibuang.")
+    pd_ = df["Posting Date"]
+    if pd.api.types.is_numeric_dtype(pd_):  # tanggal tersimpan sebagai nomor seri Excel
+        tg = pd.Timestamp("1899-12-30") + pd.to_timedelta(pd_.astype(float), unit="D")
+    else:
+        tg = pd.to_datetime(pd_, errors="coerce")
+    df = df.assign(_tg=tg.dt.strftime("%Y-%m-%d"))
+    df = df[df["Lokasi"].astype(str).str.strip().str.upper() == "QC OP120"]
+    if df.empty:
+        raise ValueError("Tidak ada baris Lokasi 'QC OP120' di file ini.")
+    g = df.assign(type=df["Type"].astype(str).str.strip().str.upper(), periksa=_angka(df["Total Periksa"]), total=_angka(df["Total"]),
+                  afkir_e=_angka(df[KOL_E])).groupby(["_tg", "type"], as_index=False)[["periksa", "total", "afkir_e"]].sum()
+    g = g.rename(columns={"_tg": "tgl"})
+    g = g[g["type"].isin(TYPES)]
+    for c in ("periksa", "total", "afkir_e"):
+        g[c] = g[c].astype(int)
+    return g, catatan
+
+
+def simpan_riwayat_sap(df, nama_file):
+    """Ganti baris riwayat pada tanggal-tanggal yang ada di file; tanggal lain tetap."""
+    w = datetime.now(_data().WIB).strftime("%Y-%m-%d %H:%M")
+    lama = _data().baca("tap_riwayat")
+    lama = lama[~lama["tgl"].isin(set(df["tgl"]))]
+    baru = pd.concat([lama, df.assign(file=nama_file, waktu=w)], ignore_index=True).astype(str)
+    _data().tulis("tap_riwayat", baru[_store.KOLOM["tap_riwayat"]])
 
 
 # ---------------------------------------------------------------- saldo awal & Budomari

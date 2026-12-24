@@ -524,3 +524,8 @@ Jadwal Kerja (upload QC/SK + Setting Manual), Absensi, Lembur, tampilan admin ba
 - Laporan tetap mulai ditampilkan **Oktober 2026** (`bulan_tampil`). Bln. LALU Oktober (Rencana Bagus, Kirim Gudang, Rencana TAP, Hasil TAP, Afkir) = isian "Bln.LALU" di halaman admin; levelnya dari rantai.
 - Status 1 Oktober hasil hitungan: L38V1 127, LW211CJ 141, LW236CJ 136, LW240CJ 174, LW247CJ 200 (L2), LW540J 78, lainnya 0 — sama dengan saldo awal Oktober di Excel kecuali LW230J (Excel 622, aplikasi 0) dan LW540J (Excel 291, aplikasi 78) karena aturan 14 hari.
 - Tabel `tap_saldo` mendapat kolom `bulan_tampil`. Snapshot 13H: tidak ada perbedaan.
+
+## Tahap 14C — riwayat SAP OP120 untuk rantai level
+- Masalah: SAP April–September tidak ada di aplikasi produksi, padahal rantai level mulai April. Solusi: bagian admin Level TAP → "2. Riwayat SAP OP120": upload file SAP (Catatan Periksa); disimpan **hanya baris Lokasi QC OP120** (jumlah per hari per type: periksa, total, afkir E) di tabel baru `tap_riwayat`. **Tidak menyentuh `hasil_*`** (upload SAP biasa akan menimpa semua baris tanggal itu, jangan dipakai untuk file ini).
+- Sumber per bulan: `hasil_YYYY-MM` bila bulan itu ada dan punya baris QC OP120; kalau tidak, `tap_riwayat`.
+- Aktivitas terakhir di isian saldo awal terisi otomatis dari riwayat (bila belum diisi).

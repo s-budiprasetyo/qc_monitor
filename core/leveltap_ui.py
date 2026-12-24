@@ -26,7 +26,26 @@ def admin():
                 L.simpan_budomari(df, f.name)
                 st.success(f"Tersimpan: bulan {b}, {len(df)} baris. Data bulan itu yang lama diganti.")
     st.divider()
-    st.markdown("**2. Saldo awal rantai level**")
+    st.markdown("**2. Riwayat SAP OP120 untuk rantai level (bulan yang tidak ada di aplikasi, mis. April–September)**")
+    st.caption("Khusus Level TAP: yang disimpan hanya baris Lokasi QC OP120 (jumlah per hari per type). **Jangan** pakai upload SAP biasa untuk file ini: "
+               "upload biasa menimpa seluruh baris tanggal itu. Bulan yang sudah ada di aplikasi tetap memakai data aplikasi.")
+    fr = st.file_uploader("File SAP Catatan Periksa (xlsx)", type=["xlsx"], key="lt_riw")
+    if fr is not None:
+        try:
+            rw, cat = L.baca_riwayat_sap(fr)
+        except ValueError as e:
+            st.error(str(e)); rw = None; cat = []
+        if rw is not None:
+            for c in cat:
+                st.info(c)
+            rg = rw.assign(Bulan=rw["tgl"].str[:7]).groupby("Bulan", as_index=False).agg(Hari=("tgl", "nunique"), Type=("type", "nunique"), Periksa=("periksa", "sum"), Total=("total", "sum"), Afkir_E=("afkir_e", "sum"))
+            st.dataframe(rg, hide_index=True, width="stretch")
+            if st.button(f"Simpan riwayat ({rw['tgl'].nunique()} hari, {rw['tgl'].min()} s/d {rw['tgl'].max()})", key="lt_riw_simpan", type="primary"):
+                L.simpan_riwayat_sap(rw, fr.name)
+                st.success("Riwayat tersimpan. Buka kembali isian saldo awal di bawah untuk mengisi Aktivitas terakhir otomatis.")
+                st.rerun()
+    st.divider()
+    st.markdown("**3. Saldo awal rantai level**")
     sd = L.baca_saldo()
     if not sd.empty:
         st.caption(f"Rantai level mulai {L.bulan_awal()}, laporan mulai ditampilkan {L.bulan_tampil()}. Bulan berikutnya otomatis (Bln. LALU = TOTAL bulan sebelumnya). "
@@ -41,7 +60,7 @@ def admin():
         dasar = {}
         for t in L.TYPES:
             s_, ter_, lalu_ = L._awal_type(t, sd)
-            dasar[t] = dict(saldo=s_, lalu=lalu_, aktivitas_terakhir=str(ter_ or ""))
+            dasar[t] = dict(saldo=s_, lalu=lalu_, aktivitas_terakhir=str(ter_ or ter.get(t, "")))
     tab = pd.DataFrame([{"Type": t, "Saldo awal (pcs)": v["saldo"], "Aktivitas terakhir (YYYY-MM-DD)": v["aktivitas_terakhir"],
                          "Bln.LALU Rencana Bagus": v["lalu"][0], "Kirim Gudang": v["lalu"][1], "Rencana TAP": v["lalu"][2], "Hasil TAP": v["lalu"][3], "Afkir": v["lalu"][4]}
                         for t, v in dasar.items()])
